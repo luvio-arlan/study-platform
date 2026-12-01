@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   RiAddLine,
   RiCalendarEventLine,
+  RiCheckLine,
   RiSave3Line,
   RiSettings3Line,
 } from "@remixicon/react";
@@ -35,6 +36,61 @@ interface ConfigBatchesTabProps {
   config: AdminPlatformConfig;
   batches: AdminBatchRecord[];
   onRefresh: () => Promise<void>;
+}
+
+function SessionToggleGrid({
+  selected,
+  onToggle,
+}: {
+  selected: number[];
+  onToggle: (sessionNumber: number) => void;
+}) {
+  return (
+    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      {ALL_SESSION_NUMBERS.map((sn) => {
+        const active = selected.includes(sn);
+        return (
+          <button
+            key={sn}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onToggle(sn)}
+            className={cx(
+              "flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring",
+              active
+                ? "border-brand-szu-border bg-brand-szu-surface text-text-primary"
+                : "border-separator-border bg-background-primary-default text-text-secondary hover:bg-background-secondary-hover",
+            )}
+          >
+            <div className="min-w-0">
+              <p
+                className={cx(
+                  "text-caption-1-semibold tabular-nums",
+                  active ? "text-brand-szu" : "text-text-tertiary",
+                )}
+              >
+                第 {sn} 节
+              </p>
+              <p className="truncate text-body-2-medium text-text-primary">
+                {SESSION_THEMES[sn]}
+              </p>
+            </div>
+            <span
+              aria-hidden
+              className={cx(
+                "flex size-5 shrink-0 items-center justify-center rounded-md border transition-colors",
+                active
+                  ? "border-brand-szu bg-brand-szu text-text-white"
+                  : "border-border-button-default bg-background-primary-default text-transparent",
+              )}
+            >
+              <RiCheckLine className="size-3.5" />
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 export function ConfigBatchesTab({
@@ -90,14 +146,21 @@ export function ConfigBatchesTab({
       isDefault: b.isDefault,
     };
 
-  const updateDraft = (id: string, b: AdminBatchRecord, patch: Partial<BatchDraft>) => {
+  const updateDraft = (
+    id: string,
+    b: AdminBatchRecord,
+    patch: Partial<BatchDraft>,
+  ) => {
     setBatchDrafts((prev) => ({
       ...prev,
       [id]: { ...getDraft(b), ...patch },
     }));
   };
 
-  const toggleSessionInList = (current: number[], sessionNum: number): number[] => {
+  const toggleSessionInList = (
+    current: number[],
+    sessionNum: number,
+  ): number[] => {
     if (current.includes(sessionNum)) {
       return current.filter((n) => n !== sessionNum);
     }
@@ -230,30 +293,42 @@ export function ConfigBatchesTab({
     <div className="space-y-6">
       {/* Global Platform Config */}
       <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs">
-        <div className="mb-5 flex items-center gap-3">
-          <span className="flex size-10 items-center justify-center rounded-2xl border border-border-button-default bg-background-secondary-default text-text-primary">
-            <RiSettings3Line className="size-5" aria-hidden />
-          </span>
-          <div>
-            <h2 className="text-title-3-semibold text-text-primary">
-              平台全局参数配置
-            </h2>
-            <p className="text-caption-1-regular text-text-secondary">
-              修改后立即对所有被试生效，导出 JSON 中会记录当时配置快照。
-            </p>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-brand-szu-border bg-brand-szu-surface text-brand-szu">
+              <RiSettings3Line className="size-5" aria-hidden />
+            </span>
+            <div>
+              <h2 className="text-title-3-semibold text-text-primary">
+                平台全局参数
+              </h2>
+              <p className="text-body-2-regular text-text-secondary">
+                修改后立即生效，导出数据将同步记录配置快照。
+              </p>
+            </div>
           </div>
+
+          <Button
+            variant="primary"
+            leadingIcon={RiSave3Line}
+            disabled={savingConfig}
+            onClick={() => void handleSaveConfig()}
+            className="rounded-xl"
+          >
+            {savingConfig ? "保存中…" : "保存全局配置"}
+          </Button>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Input
-            label="组 1 外部干预地址（TherAIssist）"
+            label="组 1 干预地址（TherAIssist）"
             value={group1Url}
             onChange={setGroup1Url}
             type="url"
             placeholder="https://theraissist.art:6006/#/login"
           />
           <Input
-            label="组 2 外部干预地址（倾心平台）"
+            label="组 2 干预地址（倾心平台）"
             value={group2Url}
             onChange={setGroup2Url}
             type="url"
@@ -263,15 +338,15 @@ export function ConfigBatchesTab({
 
         <div className="mt-4 grid gap-4 sm:grid-cols-3">
           <Input
-            label="时序异常判定阈值（分钟）"
+            label="时序异常阈值（分钟）"
             value={anomalyThresholdMinutes}
             onChange={setAnomalyThresholdMinutes}
             inputMode="numeric"
-            hint="默认 10 分钟（600 秒）"
+            hint="默认 10 分钟"
           />
 
           <Select
-            label="时序异常判定模式"
+            label="异常判定模式"
             selectedKey={anomalyMode}
             onSelectionChange={(key) => setAnomalyMode(key as AnomalyMode)}
           >
@@ -279,7 +354,7 @@ export function ConfigBatchesTab({
               id="TRANSITION_GAPS"
               textValue="衔接间隔（TRANSITION_GAPS）"
             >
-              衔接间隔（TRANSITION_GAPS · 推荐）
+              衔接间隔（TRANSITION_GAPS）
             </SelectItem>
             <SelectItem id="LITERAL_DOC" textValue="含干预总时长（LITERAL_DOC）">
               含干预总时长（LITERAL_DOC）
@@ -287,43 +362,32 @@ export function ConfigBatchesTab({
           </Select>
 
           <Input
-            label="组 3 最短等待时长（秒）"
+            label="组 3 最短等待（秒）"
             value={group3MinWaitSeconds}
             onChange={setGroup3MinWaitSeconds}
             inputMode="numeric"
-            hint="测试期可设 0；正式实验可设 1200（20 分钟）"
+            hint="测试期 0；正式期 1200"
           />
-        </div>
-
-        <div className="mt-5 flex justify-end">
-          <Button
-            variant="primary"
-            leadingIcon={RiSave3Line}
-            disabled={savingConfig}
-            onClick={() => void handleSaveConfig()}
-          >
-            {savingConfig ? "正在保存…" : "保存全局配置"}
-          </Button>
         </div>
       </section>
 
-      {/* Existing Batches Management */}
+      {/* Batches Configuration */}
       <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs">
         <div className="mb-5 flex items-center gap-3">
-          <span className="flex size-10 items-center justify-center rounded-2xl border border-border-button-default bg-background-secondary-default text-text-primary">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-brand-szu-border bg-brand-szu-surface text-brand-szu">
             <RiCalendarEventLine className="size-5" aria-hidden />
           </span>
           <div>
             <h2 className="text-title-3-semibold text-text-primary">
-              批次节次与随访开放时间配置
+              批次节次与随访时间
             </h2>
-            <p className="text-caption-1-regular text-text-secondary">
-              可灵活配置每个批次包含的干预节次顺序（如预实验 1/2/5/8 节、正式研究 1–8 节）及随访开放时间（北京时间）。
+            <p className="text-body-2-regular text-text-secondary">
+              按北京时间配置每个批次的干预节次（1–8 节）及随访开放节点。
             </p>
           </div>
         </div>
 
-        <div className="space-y-5">
+        <div className="space-y-4">
           {batches.map((batch) => {
             const draft = getDraft(batch);
             const isSaving = savingBatchId === batch.id;
@@ -348,8 +412,8 @@ export function ConfigBatchesTab({
                     ) : null}
                   </div>
                   <span className="text-caption-1-medium text-text-secondary tabular-nums">
-                    当前包含 {draft.sessionOrder.length} 个节次：[
-                    {draft.sessionOrder.join(", ")}]
+                    已选 {draft.sessionOrder.length} 节：
+                    {draft.sessionOrder.join(" / ") || "无"}
                   </span>
                 </div>
 
@@ -368,7 +432,7 @@ export function ConfigBatchesTab({
                       htmlFor={`followup-${batch.id}`}
                       className="text-body-medium text-text-primary"
                     >
-                      随访开放时间（北京时间，留空表示暂不开放）
+                      随访开放时间（北京时间，留空不开放）
                     </label>
                     <div className="flex items-center gap-2">
                       <input
@@ -401,40 +465,20 @@ export function ConfigBatchesTab({
                 </div>
 
                 <div className="mt-4">
-                  <p className="mb-2 text-body-medium text-text-primary">
-                    本批次包含的节次（按勾选序号递增执行）
+                  <p className="mb-2 text-body-2-medium text-text-secondary">
+                    包含节次
                   </p>
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                    {ALL_SESSION_NUMBERS.map((sn) => {
-                      const checked = draft.sessionOrder.includes(sn);
-                      return (
-                        <div
-                          key={sn}
-                          className={cx(
-                            "rounded-xl border px-3 py-2 transition-colors",
-                            checked
-                              ? "border-accent-400 bg-background-primary-default"
-                              : "border-separator-border bg-background-secondary-default/60",
-                          )}
-                        >
-                          <Checkbox
-                            size="sm"
-                            isSelected={checked}
-                            onChange={() =>
-                              updateDraft(batch.id, batch, {
-                                sessionOrder: toggleSessionInList(
-                                  draft.sessionOrder,
-                                  sn,
-                                ),
-                              })
-                            }
-                          >
-                            第 {sn} 节 · {SESSION_THEMES[sn]}
-                          </Checkbox>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <SessionToggleGrid
+                    selected={draft.sessionOrder}
+                    onToggle={(sn) =>
+                      updateDraft(batch.id, batch, {
+                        sessionOrder: toggleSessionInList(
+                          draft.sessionOrder,
+                          sn,
+                        ),
+                      })
+                    }
+                  />
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -454,6 +498,7 @@ export function ConfigBatchesTab({
                     leadingIcon={RiSave3Line}
                     disabled={isSaving}
                     onClick={() => void handleSaveBatch(batch)}
+                    className="rounded-xl"
                   >
                     {isSaving ? "保存中…" : "保存本批次"}
                   </Button>
@@ -467,12 +512,18 @@ export function ConfigBatchesTab({
 
         {/* Create New Batch */}
         <div className="space-y-4">
-          <h3 className="text-headline-semibold text-text-primary">
-            新增研究批次
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-headline-semibold text-text-primary">
+              新增研究批次
+            </h3>
+            <span className="text-caption-1-medium text-text-secondary tabular-nums">
+              已选 {newSessions.length} 节
+            </span>
+          </div>
+
           <div className="grid gap-4 sm:grid-cols-3">
             <Input
-              label="批次编码（唯一英文大写）"
+              label="批次编码"
               placeholder="例如：COHORT_2026B"
               value={newCode}
               onChange={setNewCode}
@@ -480,7 +531,7 @@ export function ConfigBatchesTab({
             />
             <Input
               label="批次名称"
-              placeholder="例如：2026秋季补测批次"
+              placeholder="例如：2026 秋季补测批次"
               value={newName}
               onChange={setNewName}
               size="small"
@@ -490,7 +541,7 @@ export function ConfigBatchesTab({
                 htmlFor="new-batch-followup"
                 className="text-body-medium text-text-primary"
               >
-                随访开放时间（可选）
+                随访开放时间（北京时间，可选）
               </label>
               <input
                 id="new-batch-followup"
@@ -502,24 +553,12 @@ export function ConfigBatchesTab({
             </div>
           </div>
 
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {ALL_SESSION_NUMBERS.map((sn) => (
-              <div
-                key={sn}
-                className="rounded-xl border border-separator-border bg-background-primary-default px-3 py-2"
-              >
-                <Checkbox
-                  size="sm"
-                  isSelected={newSessions.includes(sn)}
-                  onChange={() =>
-                    setNewSessions((prev) => toggleSessionInList(prev, sn))
-                  }
-                >
-                  第 {sn} 节 · {SESSION_THEMES[sn]}
-                </Checkbox>
-              </div>
-            ))}
-          </div>
+          <SessionToggleGrid
+            selected={newSessions}
+            onToggle={(sn) =>
+              setNewSessions((prev) => toggleSessionInList(prev, sn))
+            }
+          />
 
           <div className="flex justify-end">
             <Button
@@ -527,6 +566,7 @@ export function ConfigBatchesTab({
               leadingIcon={RiAddLine}
               disabled={creatingBatch}
               onClick={() => void handleCreateBatch()}
+              className="rounded-xl"
             >
               {creatingBatch ? "创建中…" : "创建新批次"}
             </Button>

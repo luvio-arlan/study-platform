@@ -1,18 +1,15 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  RiArrowLeftLine,
-  RiBookOpenLine,
-  RiLogoutBoxRLine,
-} from "@remixicon/react";
-import { Chip } from "@/components/base/badges/chip";
+import { RiArrowLeftLine, RiLogoutBoxRLine } from "@remixicon/react";
+import { ThemeToggle } from "@/components/application/theme/theme-toggle";
 import { Button } from "@/components/base/buttons/button";
 import { toast } from "@/components/base/toast/toast";
 import { PageTransition } from "@/components/foundations/motion/page-transition";
+import { SzuBrandLockup } from "@/components/study/szu-brand";
 import {
-  GROUP_CHIP_COLORS,
   GROUP_SHORT_NAMES,
   type ParticipantIdentity,
 } from "@/components/study/types";
@@ -61,10 +58,10 @@ export function StudyShell({
 
   return (
     <div className="min-h-screen bg-background-full text-text-primary">
-      <header className="sticky top-0 z-30 border-b border-separator-border bg-background-primary-default/90 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-separator-border bg-background-primary-default/85 backdrop-blur-md">
         <div
           className={cx(
-            "mx-auto flex w-full items-center justify-between gap-4 px-4 py-3.5 sm:px-6",
+            "mx-auto flex w-full items-center justify-between gap-3 px-4 py-3 sm:px-6",
             maxWidthClassName,
           )}
         >
@@ -75,43 +72,37 @@ export function StudyShell({
                 size="small"
                 leadingIcon={RiArrowLeftLine}
                 onClick={() => router.push(backHref)}
+                className="h-9 rounded-xl px-3 text-body-medium"
               >
                 {backLabel}
               </Button>
             ) : (
-              <div className="flex items-center gap-2.5">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-2xl bg-background-secondary-default text-text-primary border border-border-button-default">
-                  <RiBookOpenLine className="size-4.5" aria-hidden />
-                </span>
-                <div className="min-w-0">
-                  <p className="truncate text-body-semibold text-text-primary">
-                    研究二远程施测平台
-                  </p>
-                  <p className="truncate text-caption-1-regular text-text-secondary">
-                    深圳大学心理系
-                  </p>
-                </div>
-              </div>
+              <Link
+                href="/progress"
+                className="inline-flex min-w-0 items-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+              >
+                <SzuBrandLockup variant="compact" />
+              </Link>
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
             {participant ? (
-              <div className="hidden items-center gap-2 sm:flex">
-                <span className="rounded-xl border border-separator-border bg-background-secondary-default px-3 py-1 text-body-2-medium text-text-primary tabular-nums">
+              <div className="hidden items-center gap-2 rounded-full border border-separator-border bg-background-secondary-default px-3.5 py-1.5 sm:inline-flex">
+                <span className="text-body-semibold text-text-primary tabular-nums">
                   {participant.code}
                 </span>
-                <Chip
-                  variant="caption"
-                  color={GROUP_CHIP_COLORS[participant.group]}
-                >
+                <span
+                  aria-hidden
+                  className="h-3.5 w-px bg-separator-border-strong"
+                />
+                <span className="text-body-2-medium text-text-secondary">
                   {GROUP_SHORT_NAMES[participant.group]}
-                </Chip>
-                <Chip variant="caption" color="soft">
-                  {participant.batchName}
-                </Chip>
+                </span>
               </div>
             ) : null}
+
+            <ThemeToggle appearance="segmented" size="small" />
 
             {showLogout && participant ? (
               <Button
@@ -119,7 +110,8 @@ export function StudyShell({
                 size="small"
                 leadingIcon={RiLogoutBoxRLine}
                 disabled={loggingOut}
-                onClick={handleLogout}
+                onClick={() => void handleLogout()}
+                className="h-9 rounded-xl px-3 text-body-medium"
               >
                 {loggingOut ? "退出中…" : "退出登录"}
               </Button>

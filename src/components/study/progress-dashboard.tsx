@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  RiArrowDownSLine,
   RiArrowRightLine,
+  RiArrowUpSLine,
+  RiAwardLine,
   RiCalendarScheduleLine,
   RiCheckboxCircleFill,
   RiErrorWarningFill,
@@ -11,7 +14,6 @@ import {
   RiLock2Line,
   RiRefreshLine,
   RiSparkling2Line,
-  RiTimeLine,
 } from "@remixicon/react";
 import { Chip } from "@/components/base/badges/chip";
 import { Button } from "@/components/base/buttons/button";
@@ -22,7 +24,6 @@ import { StudyShell } from "@/components/study/study-shell";
 import {
   GROUP_CHIP_COLORS,
   GROUP_SHORT_NAMES,
-  OVERALL_STATUS_META,
   stepToHref,
   type StudyProgressResponse,
 } from "@/components/study/types";
@@ -32,44 +33,17 @@ import type {
 } from "@/domain/state-machine";
 import { cx } from "@/utils/cx";
 
-function StepStatusChip({ status }: { status: StepState["status"] }) {
-  if (status === "COMPLETED") {
-    return (
-      <Chip variant="caption" color="lime" className="gap-1 px-2">
-        <RiCheckboxCircleFill className="size-3.5" aria-hidden />
-        已完成
-      </Chip>
-    );
-  }
-  if (status === "AVAILABLE") {
-    return (
-      <Chip variant="caption" color="blue" className="gap-1 px-2">
-        <RiSparkling2Line className="size-3.5" aria-hidden />
-        当前步骤
-      </Chip>
-    );
-  }
-  return (
-    <Chip variant="caption" color="neutral" className="gap-1 px-2">
-      <RiLock2Line className="size-3.5" aria-hidden />
-      未解锁
-    </Chip>
-  );
-}
-
 function MilestoneCard({
   title,
-  subtitle,
-  itemCountLabel,
   step,
   actionLabel,
+  showLockReason = false,
   onStart,
 }: {
   title: string;
-  subtitle: string;
-  itemCountLabel: string;
   step: StepState;
   actionLabel: string;
+  showLockReason?: boolean;
   onStart: (step: StepState) => void;
 }) {
   const isAvailable = step.status === "AVAILABLE";
@@ -79,7 +53,7 @@ function MilestoneCard({
   return (
     <section
       className={cx(
-        "rounded-3xl border p-6 transition-colors sm:p-7",
+        "rounded-3xl border px-6 py-5 transition-colors sm:px-7 sm:py-6",
         isAvailable
           ? "border-accent-500 bg-background-primary-default shadow-sm"
           : isCompleted
@@ -87,8 +61,8 @@ function MilestoneCard({
             : "border-separator-border bg-background-secondary-default/70",
       )}
     >
-      <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 items-start gap-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-4">
           <div
             className={cx(
               "flex size-12 shrink-0 items-center justify-center rounded-2xl border",
@@ -108,40 +82,32 @@ function MilestoneCard({
             )}
           </div>
 
-          <div className="min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2
-                className={cx(
-                  "text-title-2-semibold",
-                  isLocked ? "text-text-secondary" : "text-text-primary",
-                )}
-              >
-                {title}
-              </h2>
-              <StepStatusChip status={step.status} />
-              <Chip variant="caption" color="soft">
-                {itemCountLabel}
-              </Chip>
-            </div>
-
-            <p className="text-body-regular text-text-secondary">{subtitle}</p>
-
-            {isCompleted && step.completedAtShanghai ? (
-              <p className="inline-flex items-center gap-1.5 text-caption-1-medium text-status-lime-text tabular-nums">
-                <RiTimeLine className="size-3.5 shrink-0" aria-hidden />
-                提交时间（北京时间）：{step.completedAtShanghai}
+          <div className="min-w-0 space-y-1">
+            <h2
+              className={cx(
+                "text-title-2-semibold",
+                isLocked ? "text-text-secondary" : "text-text-primary",
+              )}
+            >
+              {title}
+            </h2>
+            {isAvailable ? (
+              <p className="text-body-regular text-text-secondary">
+                已解锁，点击右侧按钮开始作答。
               </p>
-            ) : null}
-
-            {isLocked && step.lockReason ? (
-              <p className="inline-flex items-center gap-1.5 text-caption-1-medium text-text-secondary">
+            ) : isCompleted ? (
+              <p className="text-body-medium text-status-lime-text">已完成</p>
+            ) : showLockReason && step.lockReason ? (
+              <p className="inline-flex items-center gap-1.5 text-body-regular text-text-secondary">
                 <RiCalendarScheduleLine
-                  className="size-3.5 shrink-0 text-text-tertiary"
+                  className="size-4 shrink-0 text-text-tertiary"
                   aria-hidden
                 />
                 {step.lockReason}
               </p>
-            ) : null}
+            ) : (
+              <p className="text-body-regular text-text-tertiary">未解锁</p>
+            )}
           </div>
         </div>
 
@@ -156,14 +122,14 @@ function MilestoneCard({
               {actionLabel}
             </Button>
           ) : isCompleted ? (
-            <span className="inline-flex h-10 items-center gap-1.5 rounded-2xl border border-separator-border bg-background-secondary-default px-4 text-body-medium text-status-lime-text">
+            <span className="inline-flex h-10 items-center gap-1.5 rounded-2xl bg-status-lime-background px-4 text-body-medium text-status-lime-text">
               <RiCheckboxCircleFill className="size-4" aria-hidden />
-              已提交存档
+              已完成
             </span>
           ) : (
-            <span className="inline-flex h-10 items-center gap-1.5 rounded-2xl border border-separator-border bg-background-tertiary-default px-4 text-body-medium text-text-tertiary">
+            <span className="inline-flex h-10 items-center gap-1.5 rounded-2xl bg-background-tertiary-default px-4 text-body-medium text-text-tertiary">
               <RiLock2Line className="size-4" aria-hidden />
-              暂未开放
+              未解锁
             </span>
           )}
         </div>
@@ -172,204 +138,213 @@ function MilestoneCard({
   );
 }
 
-function SubStepRow({
-  indexLabel,
-  title,
-  detail,
-  step,
-  actionLabel,
+const SESSION_SUBSTEPS = [
+  { key: "pre", index: "1", title: "节前测量", actionLabel: "开始节前测量" },
+  {
+    key: "intervention",
+    index: "2",
+    title: "干预环节",
+    actionLabel: "进入干预环节",
+  },
+  { key: "post", index: "3", title: "节后测量", actionLabel: "开始节后测量" },
+] as const;
+
+function SessionStepper({
+  session,
   onStart,
 }: {
-  indexLabel: string;
-  title: string;
-  detail: string;
-  step: StepState;
-  actionLabel: string;
+  session: SessionProgressSummary;
   onStart: (step: StepState) => void;
 }) {
-  const isAvailable = step.status === "AVAILABLE";
-  const isCompleted = step.status === "COMPLETED";
-  const isLocked = step.status === "LOCKED";
-
   return (
-    <div
-      className={cx(
-        "flex flex-col gap-3 rounded-2xl border p-4 transition-colors sm:flex-row sm:items-center sm:justify-between",
-        isAvailable
-          ? "border-accent-500 bg-background-primary-default shadow-xs"
-          : isCompleted
-            ? "border-separator-border bg-background-secondary-default/45"
-            : "border-separator-border bg-background-secondary-default/75",
-      )}
-    >
-      <div className="flex min-w-0 items-start gap-3">
-        <span
-          className={cx(
-            "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-caption-1-semibold tabular-nums",
-            isCompleted
-              ? "bg-status-lime-background text-status-lime-text"
-              : isAvailable
-                ? "bg-accent-600 text-text-white"
-                : "bg-background-tertiary-default text-text-tertiary",
-          )}
-        >
-          {isCompleted ? (
-            <RiCheckboxCircleFill className="size-4" aria-hidden />
-          ) : (
-            indexLabel
-          )}
-        </span>
+    <div className="grid gap-3 md:grid-cols-3">
+      {SESSION_SUBSTEPS.map(({ key, index, title, actionLabel }) => {
+        const step = session[key];
+        const isAvailable = step.status === "AVAILABLE";
+        const isCompleted = step.status === "COMPLETED";
 
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <p
-              className={cx(
-                "text-headline-medium",
-                isLocked ? "text-text-secondary" : "text-text-primary",
-              )}
-            >
-              {title}
-            </p>
-            <StepStatusChip status={step.status} />
-          </div>
-          <p className="text-caption-1-regular text-text-secondary">{detail}</p>
-          {isCompleted && step.completedAtShanghai ? (
-            <p className="inline-flex items-center gap-1 text-caption-1-medium text-status-lime-text tabular-nums">
-              <RiTimeLine className="size-3.5 shrink-0" aria-hidden />
-              完成时间：{step.completedAtShanghai}
-            </p>
-          ) : null}
-        </div>
-      </div>
-
-      <div className="shrink-0">
-        {isAvailable ? (
-          <Button
-            variant="primary"
-            trailingIcon={RiArrowRightLine}
-            onClick={() => onStart(step)}
-            className="h-10 w-full rounded-xl px-4 text-body-semibold sm:w-auto"
+        return (
+          <div
+            key={key}
+            className={cx(
+              "flex flex-col justify-between gap-4 rounded-2xl border p-4 transition-colors",
+              isAvailable
+                ? "border-accent-500 bg-background-primary-default shadow-xs"
+                : isCompleted
+                  ? "border-separator-border bg-background-secondary-default/55"
+                  : "border-separator-border bg-background-secondary-default/40",
+            )}
           >
-            {actionLabel}
-          </Button>
-        ) : isCompleted ? (
-          <span className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-status-lime-background px-3 text-caption-1-semibold text-status-lime-text">
-            <RiCheckboxCircleFill className="size-3.5" aria-hidden />
-            已完成
-          </span>
-        ) : (
-          <span className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-background-tertiary-default px-3 text-caption-1-medium text-text-tertiary">
-            <RiLock2Line className="size-3.5" aria-hidden />
-            按序解锁
-          </span>
-        )}
-      </div>
+            <div className="flex items-center gap-3">
+              <span
+                className={cx(
+                  "flex size-8 shrink-0 items-center justify-center rounded-full text-body-semibold tabular-nums",
+                  isCompleted
+                    ? "bg-status-lime-background text-status-lime-text"
+                    : isAvailable
+                      ? "bg-accent-600 text-text-white"
+                      : "bg-background-tertiary-default text-text-tertiary",
+                )}
+              >
+                {isCompleted ? (
+                  <RiCheckboxCircleFill className="size-4.5" aria-hidden />
+                ) : (
+                  index
+                )}
+              </span>
+              <div className="min-w-0">
+                <p
+                  className={cx(
+                    "text-headline-semibold",
+                    step.status === "LOCKED"
+                      ? "text-text-secondary"
+                      : "text-text-primary",
+                  )}
+                >
+                  {title}
+                </p>
+                <p
+                  className={cx(
+                    "text-body-2-medium",
+                    isCompleted
+                      ? "text-status-lime-text"
+                      : isAvailable
+                        ? "text-text-secondary"
+                        : "text-text-tertiary",
+                  )}
+                >
+                  {isCompleted ? "已完成" : isAvailable ? "当前步骤" : "未解锁"}
+                </p>
+              </div>
+            </div>
+
+            {isAvailable ? (
+              <Button
+                variant="primary"
+                trailingIcon={RiArrowRightLine}
+                onClick={() => onStart(step)}
+                className="h-10 w-full rounded-xl text-body-semibold"
+              >
+                {actionLabel}
+              </Button>
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }
 
 function SessionCard({
   session,
-  orderIndex,
   onStart,
 }: {
   session: SessionProgressSummary;
-  orderIndex: number;
   onStart: (step: StepState) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
+
   const hasAvailable =
     session.pre.status === "AVAILABLE" ||
     session.intervention.status === "AVAILABLE" ||
     session.post.status === "AVAILABLE";
-  const allLocked =
-    session.pre.status === "LOCKED" &&
-    session.intervention.status === "LOCKED" &&
-    session.post.status === "LOCKED";
 
-  return (
-    <section
-      className={cx(
-        "rounded-3xl border p-6 transition-colors sm:p-7",
-        hasAvailable
-          ? "border-accent-500 bg-background-primary-default shadow-sm"
-          : session.isCompleted
-            ? "border-separator-border bg-background-primary-default"
-            : "border-separator-border bg-background-secondary-default/65",
-      )}
-    >
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Chip variant="caption" color="soft">
-              配置序位 {orderIndex + 1}
-            </Chip>
-            <h3
-              className={cx(
-                "text-title-2-semibold",
-                allLocked ? "text-text-secondary" : "text-text-primary",
-              )}
-            >
-              第 {session.sessionNumber} 节 · {session.theme}
-            </h3>
-          </div>
-          <p className="text-caption-1-regular text-text-secondary">
-            本节包含「节前测量 → 干预环节 → 节后测量」三个连贯步骤，请连续完成。
-          </p>
-        </div>
-
-        {session.isCompleted ? (
-          <Chip variant="subtle" color="lime" className="gap-1.5 px-3">
-            <RiCheckboxCircleFill className="size-4" aria-hidden />
-            本节全部完成
-          </Chip>
-        ) : hasAvailable ? (
+  // Active session: expanded and highlighted
+  if (hasAvailable) {
+    return (
+      <section className="rounded-3xl border border-accent-500 bg-background-primary-default p-6 shadow-sm sm:p-7">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-title-2-semibold text-text-primary">
+            第 {session.sessionNumber} 节 · {session.theme}
+          </h3>
           <Chip variant="subtle" color="blue" className="gap-1.5 px-3">
             <RiSparkling2Line className="size-4" aria-hidden />
             进行中
           </Chip>
-        ) : (
-          <Chip variant="subtle" color="neutral" className="gap-1.5 px-3">
-            <RiLock2Line className="size-4" aria-hidden />
-            等待前序完成
-          </Chip>
-        )}
-      </div>
+        </div>
 
-      <div className="space-y-3">
-        <SubStepRow
-          indexLabel="1"
-          title="节前测量"
-          detail="此刻感受（PANAS-20）、压力与焦虑评分（VAS-2）、此刻自我清晰度（State SCC-4），共 26 题"
-          step={session.pre}
-          actionLabel="开始节前测量"
-          onStart={onStart}
+        <SessionStepper session={session} onStart={onStart} />
+      </section>
+    );
+  }
+
+  // Completed session: sleek collapsed one-line summary row, expandable on click
+  if (session.isCompleted) {
+    return (
+      <section className="overflow-hidden rounded-2xl border border-separator-border bg-background-primary-default transition-colors">
+        <button
+          type="button"
+          onClick={() => setExpanded((prev) => !prev)}
+          aria-expanded={expanded}
+          className="flex w-full cursor-pointer items-center justify-between gap-4 px-5 py-4 text-start transition-colors hover:bg-background-secondary-default/60"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <RiCheckboxCircleFill
+              className="size-5 shrink-0 text-status-lime-text"
+              aria-hidden
+            />
+            <span className="truncate text-headline-medium text-text-primary">
+              第 {session.sessionNumber} 节 · {session.theme}
+            </span>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2.5">
+            <span className="text-body-medium text-status-lime-text">
+              已完成
+            </span>
+            {expanded ? (
+              <RiArrowUpSLine
+                className="size-5 text-text-tertiary"
+                aria-hidden
+              />
+            ) : (
+              <RiArrowDownSLine
+                className="size-5 text-text-tertiary"
+                aria-hidden
+              />
+            )}
+          </div>
+        </button>
+
+        {expanded ? (
+          <div className="border-t border-separator-border px-5 py-4">
+            <SessionStepper session={session} onStart={onStart} />
+          </div>
+        ) : null}
+      </section>
+    );
+  }
+
+  // Locked session: quiet compact row
+  return (
+    <section className="flex items-center justify-between gap-4 rounded-2xl border border-separator-border bg-background-secondary-default/60 px-5 py-4">
+      <div className="flex min-w-0 items-center gap-3">
+        <RiLock2Line
+          className="size-4.5 shrink-0 text-text-tertiary"
+          aria-hidden
         />
-        <SubStepRow
-          indexLabel="2"
-          title="干预环节"
-          detail={`主题：${session.theme} · 按您所在组别指引完成本次干预任务`}
-          step={session.intervention}
-          actionLabel="进入干预环节"
-          onStart={onStart}
-        />
-        <SubStepRow
-          indexLabel="3"
-          title="节后测量"
-          detail="干预结束后请立即完成此刻状态测量（PANAS-20、VAS-2、State SCC-4），共 26 题"
-          step={session.post}
-          actionLabel="开始节后测量"
-          onStart={onStart}
-        />
+        <span className="truncate text-headline-medium text-text-secondary">
+          第 {session.sessionNumber} 节 · {session.theme}
+        </span>
       </div>
+      <span className="shrink-0 text-body-medium text-text-tertiary">
+        未解锁
+      </span>
     </section>
   );
 }
 
-export function ProgressDashboard() {
+export interface ProgressDashboardProps {
+  initialData?: StudyProgressResponse;
+}
+
+export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [data, setData] = useState<StudyProgressResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<StudyProgressResponse | null>(
+    initialData ?? null,
+  );
+  const [loading, setLoading] = useState(!initialData);
   const [error, setError] = useState<string | null>(null);
 
   const fetchProgress = useCallback(async (): Promise<{
@@ -385,7 +360,9 @@ export function ProgressDashboard() {
       if (res.status === 401) {
         return { redirected: true };
       }
-      const payload = (await res.json().catch(() => ({}))) as StudyProgressResponse & {
+      const payload = (await res
+        .json()
+        .catch(() => ({}))) as StudyProgressResponse & {
         error?: string;
       };
       if (!res.ok) {
@@ -417,6 +394,7 @@ export function ProgressDashboard() {
   }, [fetchProgress, router]);
 
   useEffect(() => {
+    if (initialData) return;
     let active = true;
     fetchProgress().then((result) => {
       if (!active) return;
@@ -435,13 +413,13 @@ export function ProgressDashboard() {
     return () => {
       active = false;
     };
-  }, [fetchProgress, router]);
+  }, [fetchProgress, initialData, router]);
 
   useEffect(() => {
     const submitted = searchParams.get("submitted");
     if (submitted) {
       toast.success("问卷提交成功", {
-        description: `${submitted}已记录并存档，下一步已自动为您解锁。`,
+        description: `${submitted}已保存，下一步已自动解锁。`,
       });
       router.replace("/progress");
     }
@@ -456,21 +434,13 @@ export function ProgressDashboard() {
       <StudyShell showLogout={false}>
         <div className="space-y-6">
           <div className="rounded-3xl border border-separator-border bg-background-primary-default p-7">
-            <Skeleton className="h-7 w-56" />
+            <Skeleton className="h-8 w-56" />
             <SkeletonText lines={2} className="mt-4 max-w-xl" />
             <Skeleton className="mt-6 h-3 w-full rounded-full" />
           </div>
           <div className="rounded-3xl border border-separator-border bg-background-primary-default p-7">
             <Skeleton className="h-6 w-48" />
             <SkeletonText lines={2} className="mt-3" />
-          </div>
-          <div className="rounded-3xl border border-separator-border bg-background-primary-default p-7">
-            <Skeleton className="h-6 w-56" />
-            <div className="mt-4 space-y-3">
-              <Skeleton className="h-18 w-full rounded-2xl" />
-              <Skeleton className="h-18 w-full rounded-2xl" />
-              <Skeleton className="h-18 w-full rounded-2xl" />
-            </div>
           </div>
         </div>
       </StudyShell>
@@ -499,7 +469,7 @@ export function ProgressDashboard() {
               重新加载
             </Button>
             <Button variant="secondary" onClick={() => router.push("/")}>
-              返回登录页
+              返回首页
             </Button>
           </div>
         </div>
@@ -508,119 +478,115 @@ export function ProgressDashboard() {
   }
 
   const { participant, progress } = data;
-  const statusMeta = OVERALL_STATUS_META[progress.overallStatus];
   const corePercent =
     progress.totalCoreSteps > 0
       ? Math.round(
           (progress.completedCoreSteps / progress.totalCoreSteps) * 100,
         )
       : 0;
+  const completedSessionCount = progress.sessions.filter(
+    (session) => session.isCompleted,
+  ).length;
+  const nextStep = progress.nextStep;
+  const isAllCompleted = progress.overallStatus === "ALL_COMPLETED";
+  const isWaitingFollowUp = progress.overallStatus === "POST_TEST_COMPLETED";
 
   return (
     <StudyShell participant={participant}>
       <div className="space-y-6">
-        {/* Summary Hero Card */}
-        <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
-          <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+        {/* Next Action Mission Spotlight Hero */}
+        <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-sm sm:p-8">
+          <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center gap-2">
-                <Chip variant="subtle" color={statusMeta.color}>
-                  {statusMeta.label}
-                </Chip>
                 <Chip
                   variant="subtle"
                   color={GROUP_CHIP_COLORS[participant.group]}
                 >
                   {GROUP_SHORT_NAMES[participant.group]}
                 </Chip>
-                <Chip variant="subtle" color="soft">
-                  {participant.batchName}（{participant.batchCode}）
-                </Chip>
               </div>
               <h1 className="text-title-1-semibold text-text-primary">
                 您好，{participant.code}
               </h1>
-              <p className="text-body-regular text-text-secondary">
-                {progress.nextStep
-                  ? `当前待完成步骤：${progress.nextStep.label}`
-                  : progress.overallStatus === "ALL_COMPLETED"
+              <p className="text-headline-regular text-text-secondary">
+                {nextStep
+                  ? `下一步：${nextStep.label}`
+                  : isAllCompleted
                     ? "您已完成本研究全部测量与随访任务，衷心感谢您的参与！"
-                    : "您已完成全部主流程测量任务。随访测量将在规定时间后自动开放。"}
+                    : "您已完成全部主流程任务，随访将在开放日期到达后自动解锁。"}
               </p>
             </div>
 
-            {progress.nextStep ? (
+            {nextStep ? (
               <Button
                 variant="primary"
                 trailingIcon={RiArrowRightLine}
-                onClick={() => handleStartStep(progress.nextStep!)}
-                className="h-12 shrink-0 rounded-2xl px-6 text-headline-medium"
+                onClick={() => handleStartStep(nextStep)}
+                className="h-13 shrink-0 rounded-2xl px-6 text-headline-semibold"
               >
-                继续当前步骤
+                {`开始${nextStep.label}`}
               </Button>
-            ) : null}
+            ) : (
+              <div className="inline-flex shrink-0 items-center gap-2.5 rounded-2xl bg-status-lime-background px-5 py-3 text-headline-semibold text-status-lime-text">
+                <RiAwardLine className="size-5.5" aria-hidden />
+                {isAllCompleted ? "全部完成" : isWaitingFollowUp ? "主流程已完成" : "已完成"}
+              </div>
+            )}
           </div>
 
-          <div className="mt-6 rounded-2xl border border-separator-border bg-background-secondary-default p-4 sm:p-5">
+          <div className="mt-6 rounded-2xl border border-separator-border bg-background-secondary-default px-5 py-4">
             <ProgressBar
-              label="主流程完成进度（基线 → 各节次 → 后测）"
+              label="主流程进度"
               value={corePercent}
-              valueLabel={`${progress.completedCoreSteps} / ${progress.totalCoreSteps} 步（${corePercent}%）`}
+              valueLabel={`${progress.completedCoreSteps} / ${progress.totalCoreSteps}`}
               size="lg"
-              description={`本次批次共包含 ${progress.sessions.length} 个干预节次（第 ${progress.batchSessionOrder.join("、")} 节），所有步骤严格按顺序解锁。`}
             />
           </div>
         </section>
 
-        {/* Step 1: Baseline */}
+        {/* Visual Journey Timeline */}
         <MilestoneCard
           title="基线测量"
-          subtitle="包含关于自己的看法（SCC-12）、过去一个月的感受（PSS-10）、工作中的感受（UWES-9）。"
-          itemCountLabel="共 31 题"
           step={progress.baseline}
           actionLabel="开始基线测量"
           onStart={handleStartStep}
         />
 
-        {/* Step 2: Configured Sessions */}
-        <div className="space-y-4">
-          <div className="flex items-center justify-between px-1">
+        {/* Configured Sessions */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between px-1 pt-1">
             <h2 className="text-title-3-semibold text-text-primary">
-              阶段干预与节前／节后测量
+              阶段干预与节次测量
             </h2>
-            <span className="text-caption-1-medium text-text-secondary tabular-nums">
-              已完成 {progress.sessions.filter((s) => s.isCompleted).length} /{" "}
-              {progress.sessions.length} 节
+            <span className="text-body-medium text-text-secondary tabular-nums">
+              {completedSessionCount} / {progress.sessions.length} 节
             </span>
           </div>
 
-          {progress.sessions.map((session, idx) => (
-            <SessionCard
-              key={session.sessionNumber}
-              session={session}
-              orderIndex={idx}
-              onStart={handleStartStep}
-            />
-          ))}
+          <div className="space-y-3">
+            {progress.sessions.map((session) => (
+              <SessionCard
+                key={session.sessionNumber}
+                session={session}
+                onStart={handleStartStep}
+              />
+            ))}
+          </div>
         </div>
 
-        {/* Step 3: Post-test */}
         <MilestoneCard
           title="后测"
-          subtitle="完成全部配置节次后解锁，包含 SCC-12、PSS-10 与 UWES-9 三部分量表。"
-          itemCountLabel="共 31 题"
           step={progress.postTest}
-          actionLabel="开始后测问卷"
+          actionLabel="开始后测"
           onStart={handleStartStep}
         />
 
-        {/* Step 4: Follow-up */}
         <MilestoneCard
           title="随访测量"
-          subtitle="研究后测结束并到达预定随访开放日期后自动解锁，包含 SCC-12、PSS-10 与 UWES-9 三部分量表。"
-          itemCountLabel="共 31 题 · 预留节点"
           step={progress.followUp}
           actionLabel="开始随访测量"
+          showLockReason
           onStart={handleStartStep}
         />
       </div>

@@ -83,7 +83,9 @@ export function ParticipantsManagerTab({
     }
     const result: string[] = [];
     for (let i = start; i <= end; i += 1) {
-      result.push(`${prefix.trim().toUpperCase()}${String(i).padStart(pad, "0")}`);
+      result.push(
+        `${prefix.trim().toUpperCase()}${String(i).padStart(pad, "0")}`,
+      );
     }
     return result;
   }, [mode, linesText, prefix, startNum, endNum, padLength]);
@@ -102,7 +104,7 @@ export function ParticipantsManagerTab({
     }
     if (previewCodes.length === 0) {
       toast.error("没有可生成的有效编号", {
-        description: "请检查编号区间或每行粘贴内容（单次最多生成 500 个）。",
+        description: "请检查区间参数或粘贴内容（单次最多 500 个）。",
       });
       return;
     }
@@ -142,8 +144,8 @@ export function ParticipantsManagerTab({
       toast.success(`成功创建 ${payload.createdCount ?? 0} 个被试编号`, {
         description:
           skipped.length > 0
-            ? `已跳过重复编号 ${skipped.length} 个（${skipped.slice(0, 5).join("、")}${skipped.length > 5 ? "…" : ""}）。`
-            : "新编号已立即可供被试登录使用。",
+            ? `已自动跳过重复编号 ${skipped.length} 个（${skipped.slice(0, 5).join("、")}${skipped.length > 5 ? "…" : ""}）。`
+            : "新编号已立即生效。",
       });
 
       if (mode === "lines") {
@@ -173,9 +175,7 @@ export function ParticipantsManagerTab({
         });
         return;
       }
-      toast.success(
-        next ? `已启用 ${row.code}` : `已停用 ${row.code}`,
-      );
+      toast.success(next ? `已启用 ${row.code}` : `已停用 ${row.code}`);
       await onRefresh();
     } catch {
       toast.error("网络异常，操作失败");
@@ -186,19 +186,19 @@ export function ParticipantsManagerTab({
 
   return (
     <div className="space-y-6">
-      {/* Batch Create Panel */}
+      {/* Batch Create Card */}
       <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="flex size-10 items-center justify-center rounded-2xl bg-background-secondary-default text-text-primary border border-border-button-default">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-brand-szu-border bg-brand-szu-surface text-brand-szu">
               <RiUserAddLine className="size-5" aria-hidden />
             </span>
             <div>
               <h2 className="text-title-3-semibold text-text-primary">
-                批量开通被试编号
+                批量开通编号
               </h2>
-              <p className="text-caption-1-regular text-text-secondary">
-                支持按连续区间生成（如 G1-001 至 G1-033）或逐行粘贴自定义编号；已有编号将自动跳过。
+              <p className="text-body-2-regular text-text-secondary">
+                重复编号自动跳过，单次最多生成 500 个。
               </p>
             </div>
           </div>
@@ -221,6 +221,7 @@ export function ParticipantsManagerTab({
         <div className="grid gap-4 sm:grid-cols-3">
           <Select
             label="所属批次"
+            size="sm"
             selectedKey={effectiveBatchId}
             onSelectionChange={(key) => setBatchId(String(key))}
           >
@@ -233,6 +234,7 @@ export function ParticipantsManagerTab({
 
           <Select
             label="分配组别"
+            size="sm"
             selectedKey={group}
             onSelectionChange={(key) => handleGroupChange(key as StudyGroup)}
           >
@@ -253,7 +255,6 @@ export function ParticipantsManagerTab({
             value={notes}
             onChange={setNotes}
             size="small"
-            fieldClassName="h-[38px] rounded-2lg"
           />
         </div>
 
@@ -285,14 +286,14 @@ export function ParticipantsManagerTab({
               value={padLength}
               onChange={setPadLength}
               inputMode="numeric"
-              hint="3 表示 001"
+              placeholder="3"
               size="small"
             />
           </div>
         ) : (
           <div className="mt-4">
             <Textarea
-              label="编号列表（每行一个，或用逗号/空格分隔）"
+              label="编号列表（支持换行、逗号或空格分隔）"
               placeholder={"G1-P01\nG1-P02\nG1-P03"}
               value={linesText}
               onChange={setLinesText}
@@ -301,22 +302,32 @@ export function ParticipantsManagerTab({
           </div>
         )}
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-separator-border bg-background-secondary-default px-4 py-3">
-          <div className="min-w-0 space-y-1">
-            <p className="text-body-medium text-text-primary tabular-nums">
-              预计生成 {previewCodes.length} 个编号
-            </p>
+        {/* Preview Pill Bar */}
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-separator-border bg-background-secondary-default px-4 py-3.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Chip variant="subtle" color="blue" className="tabular-nums">
+              共 {previewCodes.length} 个
+            </Chip>
             {previewCodes.length > 0 ? (
-              <p className="truncate text-caption-1-regular text-text-secondary tabular-nums">
-                预览：{previewCodes.slice(0, 6).join("、")}
-                {previewCodes.length > 6
-                  ? ` … ${previewCodes[previewCodes.length - 1]}`
-                  : ""}
-              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {previewCodes.slice(0, 5).map((code) => (
+                  <span
+                    key={code}
+                    className="rounded-lg border border-separator-border bg-background-primary-default px-2 py-0.5 text-caption-1-medium text-text-primary tabular-nums"
+                  >
+                    {code}
+                  </span>
+                ))}
+                {previewCodes.length > 5 ? (
+                  <span className="text-caption-1-medium text-text-secondary tabular-nums">
+                    … {previewCodes[previewCodes.length - 1]}
+                  </span>
+                ) : null}
+              </div>
             ) : (
-              <p className="text-caption-1-regular text-text-tertiary">
-                请完善生成参数或粘贴至少一个编号。
-              </p>
+              <span className="text-caption-1-regular text-text-tertiary">
+                请完善区间参数或粘贴至少一个编号
+              </span>
             )}
           </div>
 
@@ -325,6 +336,7 @@ export function ParticipantsManagerTab({
             leadingIcon={creating ? undefined : RiAddLine}
             disabled={creating || previewCodes.length === 0}
             onClick={() => void handleCreateBatch()}
+            className="rounded-xl"
           >
             {creating ? "正在创建…" : "批量创建编号"}
           </Button>
@@ -334,11 +346,16 @@ export function ParticipantsManagerTab({
       {/* Participant Access Control List */}
       <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-title-3-semibold text-text-primary">
-            已开通编号列表（{participants.length}）
-          </h2>
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-title-3-semibold text-text-primary">
+              已开通编号
+            </h2>
+            <Chip variant="caption" color="soft" className="tabular-nums">
+              {participants.length}
+            </Chip>
+          </div>
           <span className="text-caption-1-regular text-text-secondary">
-            停用后该编号将无法登录，已采集数据不受影响。
+            停用仅禁止登录，历史数据完整保留
           </span>
         </div>
 
@@ -352,7 +369,7 @@ export function ParticipantsManagerTab({
                 <th>启用状态</th>
                 <th>并发会话</th>
                 <th>备注</th>
-                <th className="text-end">快捷操作</th>
+                <th className="text-end">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -368,7 +385,9 @@ export function ParticipantsManagerTab({
               ) : (
                 participants.map((row) => (
                   <tr key={row.id}>
-                    <td className="font-medium tabular-nums">{row.code}</td>
+                    <td className="text-body-semibold text-text-primary tabular-nums">
+                      {row.code}
+                    </td>
                     <td>
                       <Chip
                         variant="caption"
@@ -377,7 +396,9 @@ export function ParticipantsManagerTab({
                         {GROUP_SHORT_NAMES[row.group]}
                       </Chip>
                     </td>
-                    <td className="text-text-secondary">{row.batchName}</td>
+                    <td className="text-body-2-regular text-text-secondary">
+                      {row.batchName}
+                    </td>
                     <td>
                       <Switch
                         size="sm"
@@ -386,7 +407,7 @@ export function ParticipantsManagerTab({
                         onChange={(next) => void handleToggleActive(row, next)}
                       >
                         <span className="text-caption-1-medium text-text-secondary">
-                          {row.isActive ? "已启用" : "已停用"}
+                          {row.isActive ? "启用" : "停用"}
                         </span>
                       </Switch>
                     </td>

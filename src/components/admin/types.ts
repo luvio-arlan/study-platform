@@ -1,10 +1,53 @@
 import type { StudyGroup } from "@/domain/scales";
 import type {
   AnomalyMode,
-  ParticipantProgress,
+  ParticipantOverallStatus,
   QuestionnaireStepType,
   SessionTimingResult,
+  StepStatus,
+  StepType,
 } from "@/domain/state-machine";
+
+export type AdminStepStatus = StepStatus;
+
+export interface AdminStepState {
+  key: string;
+  type: StepType;
+  sessionNumber: number | null;
+  label: string;
+  status: StepStatus;
+  completedAt: Date | string | null;
+  completedAtShanghai: string | null;
+  activeRecordId: string | null;
+  voidedCount: number;
+  lockReason: string | null;
+}
+
+export interface AdminSessionProgressSummary {
+  sessionNumber: number;
+  theme: string;
+  pre: AdminStepState;
+  intervention: AdminStepState;
+  post: AdminStepState;
+  isCompleted: boolean;
+  timing: SessionTimingResult;
+}
+
+export interface AdminParticipantProgress {
+  batchSessionOrder: number[];
+  steps: AdminStepState[];
+  baseline: AdminStepState;
+  sessions: AdminSessionProgressSummary[];
+  postTest: AdminStepState;
+  followUp: AdminStepState;
+  nextStep: AdminStepState | null;
+  completedCoreSteps: number;
+  totalCoreSteps: number;
+  completedTotalSteps: number;
+  totalSteps: number;
+  overallStatus: ParticipantOverallStatus;
+  hasAnyTimingAnomaly: boolean;
+}
 
 export interface AdminPlatformConfig {
   group1Url: string;
@@ -34,7 +77,7 @@ export interface AdminSubmissionRecord {
   submittedAt: string | null;
   submittedAtShanghai?: string | null;
   scores?: Record<string, number> | null;
-  scoresJson?: Record<string, number> | null;
+  scoresJson?: string | Record<string, number> | null;
   isVoided: boolean;
   voidReason: string | null;
   voidedAt: string | null;
@@ -83,7 +126,7 @@ export interface AdminParticipantRow {
   activeSessionLastSeenShanghai: string | null;
   hasAnomaly: boolean;
   anomalyCount: number;
-  progress: ParticipantProgress;
+  progress: AdminParticipantProgress;
   submissions: AdminSubmissionRecord[];
   interventions: AdminInterventionRecord[];
   sessionTimings: AdminSessionTimingEntry[];
@@ -103,6 +146,30 @@ export interface AdminOverviewResponse {
   batches: AdminBatchRecord[];
   stats: AdminOverviewStats;
   participants: AdminParticipantRow[];
+}
+
+export function parseAdminScores(
+  scores: Record<string, number> | null | undefined,
+  scoresJson: string | Record<string, number> | null | undefined,
+): Record<string, number> | null {
+  const candidate = scores ?? scoresJson;
+  if (!candidate) return null;
+  if (typeof candidate === "string") {
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const result: Record<string, number> = {};
+        for (const [k, v] of Object.entries(parsed)) {
+          if (typeof v === "number") result[k] = v;
+        }
+        return Object.keys(result).length > 0 ? result : null;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+  return candidate;
 }
 
 export function normalizeSessionTiming(

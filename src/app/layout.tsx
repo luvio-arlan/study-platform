@@ -21,9 +21,14 @@ const notoSansSc = Noto_Sans_SC({
 });
 
 export const metadata: Metadata = {
-  title: "研究二远程施测平台 · 深圳大学心理系",
-  description: "深圳大学心理系硕士研究课题（研究二）远程心理测量与干预施测平台",
+  title: "深圳大学心理学院 · 研究二远程施测平台",
+  description: "深圳大学心理学院（School of Psychology, Shenzhen University）研究二远程心理测量与干预施测平台",
+  icons: {
+    icon: "/brand/szu-emblem.svg",
+  },
 };
+
+const themeBootScript = `try{if(localStorage.getItem("boardui:theme")==="dark")document.documentElement.classList.add("dark")}catch{}`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
@@ -32,7 +37,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       className={cx(inter.variable, notoSansSc.variable)}
       suppressHydrationWarning
     >
-      <body className="min-h-screen bg-background-full text-text-primary antialiased [font-family:var(--font-inter),var(--font-noto-sans-sc),ui-sans-serif,system-ui,sans-serif]">
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
+      </head>
+      <body className="min-h-screen bg-background-full text-text-primary antialiased [font-family:var(--font-inter),'PingFang_SC','Hiragino_Sans_GB','Microsoft_YaHei',var(--font-noto-sans-sc),ui-sans-serif,system-ui,sans-serif]">
         <DirectionProvider locale="zh-CN">
           <GlobalMotionProvider>
             {children}

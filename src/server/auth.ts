@@ -31,10 +31,10 @@ const participantSelect = {
   batch: { select: { code: true, name: true } },
 } satisfies Prisma.ParticipantSelect;
 
-type ParticipantIdentity = Prisma.ParticipantGetPayload<{
+export type ParticipantIdentity = Prisma.ParticipantGetPayload<{
   select: typeof participantSelect;
 }>;
-type ParticipantSession = { participantId: string; token: string };
+export type ParticipantSession = { participantId: string; token: string };
 type SessionCookieName = typeof PARTICIPANT_COOKIE | typeof ADMIN_COOKIE;
 type CookieStore = Awaited<ReturnType<typeof cookies>>;
 
@@ -79,15 +79,24 @@ function readParticipantCookie(store: CookieStore): ParticipantSession | null {
   return participantId && token && extra === undefined ? { participantId, token } : null;
 }
 
-async function refreshParticipantSession(session: ParticipantSession, client: Prisma.TransactionClient = db) {
+function activeSessionWhere(session: ParticipantSession, now: Date) {
+  return {
+    id: session.participantId,
+    isActive: true,
+    activeSessionToken: session.token,
+    activeSessionLastSeenAt: { gte: new Date(now.getTime() - PARTICIPANT_TTL_MS) },
+  } satisfies Prisma.ParticipantWhereInput;
+}
+
+// Verifies the signed cookie only; callers must still validate the session against the database.
+export async function getParticipantCookieSession() {
+  return readParticipantCookie(await cookies());
+}
+
+export async function refreshParticipantSession(session: ParticipantSession, client: Prisma.TransactionClient = db) {
   const now = new Date();
   const [participant] = await client.participant.updateManyAndReturn({
-    where: {
-      id: session.participantId,
-      isActive: true,
-      activeSessionToken: session.token,
-      activeSessionLastSeenAt: { gte: new Date(now.getTime() - PARTICIPANT_TTL_MS) },
-    },
+    where: activeSessionWhere(session, now),
     data: { activeSessionLastSeenAt: now },
     select: participantSelect,
   });
@@ -146,6 +155,13 @@ export async function loginParticipant(code: string): Promise<ParticipantLoginRe
 export async function getParticipantSession(client: Prisma.TransactionClient = db) {
   const session = readParticipantCookie(await cookies());
   return session ? refreshParticipantSession(session, client) : null;
+}
+
+// Read-only check for SSR, where Next.js prefetches must not extend the session.
+export async function peekParticipantSession(): Promise<ParticipantIdentity | null> {
+  const session = await getParticipantCookieSession();
+  if (!session) return null;
+  return db.participant.findFirst({ where: activeSessionWhere(session, new Date()), select: participantSelect });
 }
 
 export async function logoutParticipant() {

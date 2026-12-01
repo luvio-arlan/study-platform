@@ -36,6 +36,7 @@ export interface QuestionnaireOpenResponse {
   sessionNumber: number | null;
   openedAt: string;
   openedAtShanghai: string;
+  participant?: ParticipantIdentity;
 }
 
 export interface QuestionnaireSubmitResponse {
@@ -54,6 +55,7 @@ export interface InterventionEnterResponse {
   externalClickedAt: string | null;
   externalUrl: string | null;
   group3MinWaitSeconds: number;
+  participant?: ParticipantIdentity;
 }
 
 export const GROUP_CHIP_COLORS: Record<StudyGroup, ChipColor> = {

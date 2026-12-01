@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -10,16 +10,22 @@ import {
   RiLockPasswordLine,
   RiShieldKeyholeLine,
 } from "@remixicon/react";
+import { ThemeToggle } from "@/components/application/theme/theme-toggle";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { SpinnerGlyph } from "@/components/base/spinner/spinner";
 import { PageTransition } from "@/components/foundations/motion/page-transition";
+import { SzuBrandLockup } from "@/components/study/szu-brand";
 
 export function AdminLoginForm() {
   const router = useRouter();
   const [passcode, setPasscode] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    router.prefetch("/admin");
+  }, [router]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -63,23 +69,44 @@ export function AdminLoginForm() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col justify-between bg-background-full px-4 py-10 sm:px-6">
-      <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center">
+    <div className="flex min-h-screen flex-col bg-background-full text-text-primary">
+      <header className="sticky top-0 z-30 border-b border-separator-border bg-background-primary-default/85 backdrop-blur-md">
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+          <Link
+            href="/"
+            className="inline-flex min-w-0 items-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+          >
+            <SzuBrandLockup variant="navbar" />
+          </Link>
+
+          <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+            <Link
+              href="/"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-body-medium text-text-secondary transition-colors hover:bg-background-secondary-default hover:text-text-primary"
+            >
+              <RiArrowLeftLine className="size-4" aria-hidden />
+              返回官网
+            </Link>
+            <ThemeToggle appearance="segmented" size="small" />
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-12 sm:px-6">
         <PageTransition variant="enter">
-          <div className="rounded-3xl border border-separator-border bg-background-primary-default p-7 shadow-sm sm:p-9">
-            <div className="mb-7 space-y-3">
-              <span className="flex size-12 items-center justify-center rounded-2xl border border-border-button-default bg-background-secondary-default text-text-primary">
-                <RiShieldKeyholeLine className="size-6" aria-hidden />
-              </span>
+          <div className="rounded-3xl border border-separator-border bg-background-primary-default p-7 shadow-lg sm:p-9">
+            <div className="mb-7 space-y-4">
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-brand-szu-border bg-brand-szu-surface px-3.5 py-1 text-body-2-semibold text-brand-szu">
+                <RiShieldKeyholeLine className="size-4 shrink-0" aria-hidden />
+                <span>主试管理端</span>
+              </div>
+
               <div className="space-y-1.5">
-                <p className="text-caption-1-medium text-text-secondary">
-                  深圳大学心理系 · 研究二远程施测平台
-                </p>
                 <h1 className="text-title-1-semibold text-text-primary">
-                  主试管理端登录
+                  主试登录
                 </h1>
                 <p className="text-body-regular text-text-secondary">
-                  仅限课题主试使用。登录后可查看被试实时进度、监测时序异常、管理编号批次及导出数据。
+                  请输入主试访问口令以进入远程施测管理控制台。
                 </p>
               </div>
             </div>
@@ -87,7 +114,7 @@ export function AdminLoginForm() {
             <form onSubmit={handleSubmit} className="space-y-5" noValidate>
               <Input
                 type="password"
-                label="管理端口令"
+                aria-label="管理端口令"
                 placeholder="请输入主试访问口令"
                 value={passcode}
                 onChange={(val) => {
@@ -97,7 +124,8 @@ export function AdminLoginForm() {
                 leadingIcon={RiLockPasswordLine}
                 isDisabled={submitting}
                 isInvalid={Boolean(error)}
-                fieldClassName="h-12 rounded-2xl px-3.5"
+                fieldClassName="h-13 rounded-2xl px-4"
+                inputClassName="text-headline-medium"
                 autoComplete="current-password"
                 autoFocus
               />
@@ -122,7 +150,7 @@ export function AdminLoginForm() {
                 variant="primary"
                 disabled={submitting}
                 trailingIcon={submitting ? undefined : RiArrowRightLine}
-                className="h-12 w-full rounded-2xl text-headline-medium"
+                className="h-12 w-full rounded-2xl text-headline-semibold"
               >
                 {submitting ? (
                   <span className="inline-flex items-center gap-2">
@@ -134,19 +162,9 @@ export function AdminLoginForm() {
                 )}
               </Button>
             </form>
-
-            <div className="mt-6 border-t border-separator-border pt-5">
-              <Link
-                href="/"
-                className="inline-flex items-center gap-1.5 text-body-medium text-text-secondary transition-colors hover:text-text-primary"
-              >
-                <RiArrowLeftLine className="size-4" aria-hidden />
-                返回被试登录页
-              </Link>
-            </div>
           </div>
         </PageTransition>
-      </div>
+      </main>
     </div>
   );
 }

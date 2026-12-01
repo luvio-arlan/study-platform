@@ -1,22 +1,30 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   RiArrowLeftLine,
-  RiCheckboxCircleFill,
   RiErrorWarningFill,
+  RiFocus3Line,
   RiLock2Line,
   RiSendPlane2Line,
-  RiTimeLine,
 } from "@remixicon/react";
-import { Chip } from "@/components/base/badges/chip";
 import { Button } from "@/components/base/buttons/button";
-import { Input } from "@/components/base/input/input";
 import { ProgressBar } from "@/components/base/progress/progress";
 import { Skeleton, SkeletonText } from "@/components/base/skeleton/skeleton";
 import { SpinnerGlyph } from "@/components/base/spinner/spinner";
 import { toast } from "@/components/base/toast/toast";
+import {
+  LikertSectionCard,
+  VasSectionCard,
+} from "@/components/study/questionnaire-sections";
 import { StudyShell } from "@/components/study/study-shell";
 import {
   isLongQuestionnaireType,
@@ -27,8 +35,6 @@ import {
 import {
   LONG_QUESTIONNAIRE,
   SHORT_QUESTIONNAIRE,
-  type LikertSection,
-  type NumericSection,
   type QuestionnaireDefinition,
 } from "@/domain/scales";
 import { parseVasIntegerInput } from "@/domain/scoring";
@@ -40,6 +46,7 @@ import { cx } from "@/utils/cx";
 
 interface QuestionnaireFormProps {
   stepSlug: string;
+  initialParticipant?: ParticipantIdentity | null;
 }
 
 interface MissingSummaryItem {
@@ -48,226 +55,30 @@ interface MissingSummaryItem {
   reason: string;
 }
 
-function LikertSectionCard({
-  section,
-  answers,
-  invalidIds,
-  onSelect,
-}: {
-  section: LikertSection;
-  answers: Record<string, number>;
-  invalidIds: Set<string>;
-  onSelect: (itemId: string, value: number) => void;
-}) {
-  const isSevenPoint = section.options.length === 7;
-
-  return (
-    <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
-      <div className="space-y-2.5 border-b border-separator-border pb-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-title-2-semibold text-text-primary">
-            {section.title}
-          </h2>
-          <Chip variant="caption" color="soft">
-            共 {section.items.length} 题
-          </Chip>
-        </div>
-        <p className="text-body-regular leading-relaxed text-text-secondary">
-          {section.instruction}
-        </p>
-        {section.stem ? (
-          <div className="rounded-2xl border border-separator-border bg-background-secondary-default px-4 py-3">
-            <p className="text-headline-medium text-text-primary">
-              {section.stem}
-            </p>
-          </div>
-        ) : null}
-        <div className="flex flex-wrap gap-x-4 gap-y-1.5 pt-1 text-caption-1-medium text-text-secondary">
-          {section.options.map((opt) => (
-            <span key={opt.value}>{opt.verbatim}</span>
-          ))}
-        </div>
-      </div>
-
-      <div className="mt-6 space-y-5">
-        {section.items.map((item) => {
-          const selected = answers[item.id];
-          const isInvalid = invalidIds.has(item.id);
-
-          return (
-            <div
-              key={item.id}
-              id={`q-item-${item.id}`}
-              className={cx(
-                "scroll-mt-32 rounded-2xl border p-4 transition-colors sm:p-5",
-                isInvalid
-                  ? "border-border-error-default bg-background-tertiary-error/50"
-                  : selected !== undefined
-                    ? "border-separator-border bg-background-secondary-default/40"
-                    : "border-separator-border bg-background-primary-default",
-              )}
-            >
-              <div className="mb-3.5 flex items-start justify-between gap-3">
-                <p className="text-headline-medium leading-relaxed text-text-primary">
-                  <span className="me-2 inline-flex size-6 items-center justify-center rounded-lg bg-background-secondary-default text-caption-1-semibold text-text-secondary tabular-nums">
-                    {item.index}
-                  </span>
-                  {item.text}
-                </p>
-                {isInvalid ? (
-                  <Chip variant="caption" color="rose" className="shrink-0">
-                    未作答
-                  </Chip>
-                ) : selected !== undefined ? (
-                  <RiCheckboxCircleFill
-                    className="mt-0.5 size-5 shrink-0 text-status-lime-text"
-                    aria-hidden
-                  />
-                ) : null}
-              </div>
-
-              <div
-                role="radiogroup"
-                aria-label={`${section.title} 第 ${item.index} 题：${item.text}`}
-                className={cx(
-                  "grid gap-2",
-                  isSevenPoint
-                    ? "grid-cols-2 sm:grid-cols-4 lg:grid-cols-7"
-                    : "grid-cols-2 sm:grid-cols-5",
-                )}
-              >
-                {section.options.map((opt) => {
-                  const isChosen = selected === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={isChosen}
-                      onClick={() => onSelect(item.id, opt.value)}
-                      className={cx(
-                        "flex min-h-14 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border px-2.5 py-2.5 text-center transition-all duration-150",
-                        "outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring focus-visible:ring-offset-2",
-                        isChosen
-                          ? "border-accent-600 bg-accent-600 text-text-white shadow-xs"
-                          : "border-border-button-default bg-background-primary-default text-text-primary hover:border-border-button-hover hover:bg-background-secondary-default",
-                      )}
-                    >
-                      <span
-                        className={cx(
-                          "text-headline-semibold tabular-nums",
-                          isChosen ? "text-text-white" : "text-text-primary",
-                        )}
-                      >
-                        {opt.value}
-                      </span>
-                      <span
-                        className={cx(
-                          "text-caption-1-medium leading-snug",
-                          isChosen ? "text-text-white" : "text-text-secondary",
-                        )}
-                      >
-                        {opt.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
+interface StoredDraft {
+  likert: Record<string, number>;
+  vas: Record<string, string>;
 }
 
-function VasSectionCard({
-  section,
-  rawInputs,
-  fieldErrors,
-  invalidIds,
-  onChange,
-}: {
-  section: NumericSection;
-  rawInputs: Record<string, string>;
-  fieldErrors: Record<string, string>;
-  invalidIds: Set<string>;
-  onChange: (itemId: string, raw: string) => void;
-}) {
-  return (
-    <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
-      <div className="space-y-2.5 border-b border-separator-border pb-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-title-2-semibold text-text-primary">
-            {section.title}
-          </h2>
-          <Chip variant="caption" color="soft">
-            共 {section.items.length} 题 · 0–100 整数
-          </Chip>
-        </div>
-        <p className="text-body-regular leading-relaxed text-text-secondary">
-          {section.instruction}
-        </p>
-      </div>
-
-      <div className="mt-6 grid gap-5 sm:grid-cols-2">
-        {section.items.map((item) => {
-          const raw = rawInputs[item.id] ?? "";
-          const parsed = raw.trim() === "" ? null : parseVasIntegerInput(raw);
-          const inlineError =
-            fieldErrors[item.id] || (parsed && !parsed.ok ? parsed.error : "");
-          const isInvalid = invalidIds.has(item.id) || Boolean(inlineError);
-          const isValidFilled = parsed !== null && parsed.ok;
-
-          return (
-            <div
-              key={item.id}
-              id={`q-item-${item.id}`}
-              className={cx(
-                "scroll-mt-32 rounded-2xl border p-5 transition-colors",
-                isInvalid
-                  ? "border-border-error-default bg-background-tertiary-error/50"
-                  : isValidFilled
-                    ? "border-separator-border bg-background-secondary-default/40"
-                    : "border-separator-border bg-background-primary-default",
-              )}
-            >
-              <div className="mb-3 flex items-start justify-between gap-2">
-                <p className="text-headline-medium text-text-primary">
-                  <span className="me-2 inline-flex size-6 items-center justify-center rounded-lg bg-background-secondary-default text-caption-1-semibold text-text-secondary tabular-nums">
-                    {item.index}
-                  </span>
-                  {item.text}
-                </p>
-                {isValidFilled ? (
-                  <RiCheckboxCircleFill
-                    className="size-5 shrink-0 text-status-lime-text"
-                    aria-hidden
-                  />
-                ) : null}
-              </div>
-
-              <Input
-                aria-label={item.text}
-                inputMode="numeric"
-                placeholder="请输入 0–100 之间的整数"
-                value={raw}
-                onChange={(val) => onChange(item.id, val)}
-                isInvalid={isInvalid}
-                errorMessage={inlineError || "请输入 0–100 之间的整数"}
-                hint="仅接受 0 至 100 的整数（0＝完全没有，100＝极其强烈）。"
-                fieldClassName="h-12 rounded-xl"
-                inputClassName="text-headline-medium tabular-nums"
-              />
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
+function readDraft(key: string): StoredDraft | null {
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredDraft>;
+    return {
+      likert:
+        parsed.likert && typeof parsed.likert === "object" ? parsed.likert : {},
+      vas: parsed.vas && typeof parsed.vas === "object" ? parsed.vas : {},
+    };
+  } catch {
+    return null;
+  }
 }
 
-export function QuestionnaireForm({ stepSlug }: QuestionnaireFormProps) {
+export function QuestionnaireForm({
+  stepSlug,
+  initialParticipant = null,
+}: QuestionnaireFormProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const stepType: QuestionnaireStepType | null =
@@ -288,10 +99,7 @@ export function QuestionnaireForm({ stepSlug }: QuestionnaireFormProps) {
   }, [stepType]);
 
   const [participant, setParticipant] = useState<ParticipantIdentity | null>(
-    null,
-  );
-  const [openMeta, setOpenMeta] = useState<QuestionnaireOpenResponse | null>(
-    null,
+    initialParticipant,
   );
   const [loading, setLoading] = useState(true);
   const [blockedError, setBlockedError] = useState<{
@@ -307,11 +115,18 @@ export function QuestionnaireForm({ stepSlug }: QuestionnaireFormProps) {
   const [missingList, setMissingList] = useState<MissingSummaryItem[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const restoredKeyRef = useRef<string | null>(null);
 
   const stepLabel = useMemo(() => {
     if (!stepType) return "未知问卷";
     return getStepLabel(stepType, sessionNumber);
   }, [stepType, sessionNumber]);
+
+  const participantId = participant?.id ?? null;
+  const draftKey =
+    participantId && stepType
+      ? `study-draft:${participantId}:${stepType}:${sessionNumber ?? "none"}`
+      : null;
 
   const itemDisplayMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -324,6 +139,7 @@ export function QuestionnaireForm({ stepSlug }: QuestionnaireFormProps) {
     return map;
   }, [definition]);
 
+  // Single API call: POST /api/study/questionnaire/open
   useEffect(() => {
     let active = true;
 
@@ -351,31 +167,20 @@ export function QuestionnaireForm({ stepSlug }: QuestionnaireFormProps) {
       }
 
       try {
-        const [meRes, openRes] = await Promise.all([
-          fetch("/api/auth/me", { method: "GET", cache: "no-store" }),
-          fetch("/api/study/questionnaire/open", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            cache: "no-store",
-            body: JSON.stringify({
-              type: stepType,
-              ...(sessionNumber !== null ? { sessionNumber } : {}),
-            }),
+        const openRes = await fetch("/api/study/questionnaire/open", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({
+            type: stepType,
+            ...(sessionNumber !== null ? { sessionNumber } : {}),
           }),
-        ]);
+        });
 
         if (!active) return;
-        if (openRes.status === 401 || meRes.status === 401) {
+        if (openRes.status === 401) {
           router.replace("/");
           return;
-        }
-
-        const meData = (await meRes.json().catch(() => ({}))) as {
-          participant?: ParticipantIdentity | null;
-        };
-        if (!active) return;
-        if (meData.participant) {
-          setParticipant(meData.participant);
         }
 
         const openData = (await openRes.json().catch(() => ({}))) as
@@ -394,7 +199,28 @@ export function QuestionnaireForm({ stepSlug }: QuestionnaireFormProps) {
           return;
         }
 
-        setOpenMeta(openData as QuestionnaireOpenResponse);
+        const resolved = openData as QuestionnaireOpenResponse;
+        const resolvedParticipant = resolved.participant ?? initialParticipant;
+        if (resolved.participant) {
+          setParticipant(resolved.participant);
+        }
+
+        const key =
+          resolvedParticipant?.id && stepType
+            ? `study-draft:${resolvedParticipant.id}:${stepType}:${sessionNumber ?? "none"}`
+            : null;
+        if (key && restoredKeyRef.current !== key) {
+          restoredKeyRef.current = key;
+          const saved = readDraft(key);
+          if (saved) {
+            if (Object.keys(saved.likert).length > 0) {
+              setLikertAnswers(saved.likert);
+            }
+            if (Object.keys(saved.vas).length > 0) {
+              setVasRawInputs(saved.vas);
+            }
+          }
+        }
         setLoading(false);
       } catch {
         if (!active) return;
@@ -410,29 +236,58 @@ export function QuestionnaireForm({ stepSlug }: QuestionnaireFormProps) {
     return () => {
       active = false;
     };
-  }, [router, stepType, sessionNumber]);
+  }, [initialParticipant, router, stepType, sessionNumber]);
 
-  const answeredCount = useMemo(() => {
-    if (!definition) return 0;
+  // Persist draft on answer changes
+  useEffect(() => {
+    if (!draftKey || restoredKeyRef.current !== draftKey) return;
+    const hasData =
+      Object.keys(likertAnswers).length > 0 ||
+      Object.keys(vasRawInputs).length > 0;
+    try {
+      if (hasData) {
+        window.sessionStorage.setItem(
+          draftKey,
+          JSON.stringify({ likert: likertAnswers, vas: vasRawInputs }),
+        );
+      }
+    } catch {
+      // Ignore storage quota / private mode failures
+    }
+  }, [draftKey, likertAnswers, vasRawInputs]);
+
+  const { answeredCount, firstUnansweredId } = useMemo(() => {
+    if (!definition) {
+      return { answeredCount: 0, firstUnansweredId: null as string | null };
+    }
     let count = 0;
+    let firstMissing: string | null = null;
+
     for (const sec of definition.sections) {
       if (sec.type === "likert") {
         for (const item of sec.items) {
-          if (likertAnswers[item.id] !== undefined) count += 1;
+          if (likertAnswers[item.id] !== undefined) {
+            count += 1;
+          } else if (firstMissing === null) {
+            firstMissing = item.id;
+          }
         }
       } else {
         for (const item of sec.items) {
           const raw = vasRawInputs[item.id] ?? "";
           if (raw.trim() !== "" && parseVasIntegerInput(raw).ok) {
             count += 1;
+          } else if (firstMissing === null) {
+            firstMissing = item.id;
           }
         }
       }
     }
-    return count;
+    return { answeredCount: count, firstUnansweredId: firstMissing };
   }, [definition, likertAnswers, vasRawInputs]);
 
   const totalItems = definition?.totalItems ?? 0;
+  const remainingCount = Math.max(0, totalItems - answeredCount);
   const progressPercent =
     totalItems > 0 ? Math.round((answeredCount / totalItems) * 100) : 0;
 
@@ -441,30 +296,49 @@ export function QuestionnaireForm({ stepSlug }: QuestionnaireFormProps) {
     [missingList],
   );
 
-  const handleSelectLikert = (itemId: string, value: number) => {
-    setLikertAnswers((prev) => ({ ...prev, [itemId]: value }));
-    setMissingList((prev) => prev.filter((m) => m.itemId !== itemId));
+  const handleSelectLikert = useCallback((itemId: string, value: number) => {
+    setLikertAnswers((prev) =>
+      prev[itemId] === value ? prev : { ...prev, [itemId]: value },
+    );
+    setMissingList((prev) =>
+      prev.some((m) => m.itemId === itemId)
+        ? prev.filter((m) => m.itemId !== itemId)
+        : prev,
+    );
     setSubmitError(null);
-  };
+  }, []);
 
-  const handleVasChange = (itemId: string, raw: string) => {
-    setVasRawInputs((prev) => ({ ...prev, [itemId]: raw }));
+  const handleVasChange = useCallback((itemId: string, raw: string) => {
+    setVasRawInputs((prev) =>
+      prev[itemId] === raw ? prev : { ...prev, [itemId]: raw },
+    );
     setFieldErrors((prev) => {
       if (!prev[itemId]) return prev;
       const next = { ...prev };
       delete next[itemId];
       return next;
     });
-    setMissingList((prev) => prev.filter((m) => m.itemId !== itemId));
+    setMissingList((prev) =>
+      prev.some((m) => m.itemId === itemId)
+        ? prev.filter((m) => m.itemId !== itemId)
+        : prev,
+    );
     setSubmitError(null);
-  };
+  }, []);
 
-  const scrollToItem = (itemId: string) => {
+  const scrollToItem = useCallback((itemId: string) => {
     const el = document.getElementById(`q-item-${itemId}`);
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "center" });
     }
-  };
+  }, []);
+
+  const scrollToSection = useCallback((sectionId: string) => {
+    const el = document.getElementById(`q-section-${sectionId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, []);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -594,15 +468,23 @@ export function QuestionnaireForm({ stepSlug }: QuestionnaireFormProps) {
         return;
       }
 
+      if (draftKey) {
+        try {
+          window.sessionStorage.removeItem(draftKey);
+        } catch {
+          // Ignore storage cleanup failures
+        }
+      }
+
       toast.success("提交成功", {
         description: `${stepLabel}已保存。`,
       });
-      router.push(
-        `/progress?submitted=${encodeURIComponent(stepLabel)}`,
-      );
+      router.push(`/progress?submitted=${encodeURIComponent(stepLabel)}`);
       router.refresh();
     } catch {
-      setSubmitError("网络连接异常，提交未能完成，请重试（您的作答仍保留在页面中）。");
+      setSubmitError(
+        "网络连接异常，提交未能完成，请重试（您的作答已暂存在当前页面中）。",
+      );
       setSubmitting(false);
     }
   };
@@ -612,7 +494,7 @@ export function QuestionnaireForm({ stepSlug }: QuestionnaireFormProps) {
       <StudyShell participant={participant} backHref="/progress">
         <div className="space-y-6">
           <div className="rounded-3xl border border-separator-border bg-background-primary-default p-7">
-            <Skeleton className="h-7 w-64" />
+            <Skeleton className="h-8 w-64" />
             <SkeletonText lines={2} className="mt-4" />
           </div>
           <div className="rounded-3xl border border-separator-border bg-background-primary-default p-7">
@@ -666,39 +548,52 @@ export function QuestionnaireForm({ stepSlug }: QuestionnaireFormProps) {
       <div className="space-y-6">
         {/* Questionnaire Header */}
         <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <Chip variant="subtle" color="blue">
-                  {definition.kind === "LONG"
-                    ? "完整量表 · 共 31 题"
-                    : "状态量表 · 共 26 题"}
-                </Chip>
-                {openMeta?.openedAtShanghai ? (
-                  <Chip variant="caption" color="soft" className="gap-1 px-2">
-                    <RiTimeLine className="size-3.5" aria-hidden />
-                    打开时间：{openMeta.openedAtShanghai}
-                  </Chip>
-                ) : null}
-              </div>
-              <h1 className="text-title-1-semibold text-text-primary">
-                {stepLabel}
-              </h1>
-              <p className="text-body-regular text-text-secondary">
-                请逐题作答，全部题目均为必答。答案无对错之分，请根据您的真实感受作答；提交后不可修改。
-              </p>
-            </div>
-          </div>
+          <h1 className="text-title-1-semibold text-text-primary">
+            {stepLabel}
+          </h1>
+          <p className="mt-2 text-body-regular text-text-secondary">
+            请按真实感受逐题作答，答案无对错之分，提交后不可修改。
+          </p>
         </section>
 
-        {/* Sticky Answer Progress Bar */}
-        <div className="sticky top-[65px] z-20 rounded-2xl border border-separator-border bg-background-primary-default/95 px-5 py-3.5 shadow-sm backdrop-blur-md">
+        {/* Sticky Minimal Progress Dock */}
+        <div className="sticky top-[61px] z-20 rounded-2xl border border-separator-border bg-background-primary-default/92 px-4 py-3.5 shadow-sm backdrop-blur-md sm:px-5">
           <ProgressBar
-            label="当前作答进度"
+            label="作答进度"
             value={progressPercent}
-            valueLabel={`已作答 ${answeredCount} / ${totalItems} 题（${progressPercent}%）`}
+            valueLabel={`已答 ${answeredCount} / ${totalItems}`}
             size="md"
           />
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {definition.sections.map((section, idx) => (
+                <button
+                  key={section.id}
+                  type="button"
+                  onClick={() => scrollToSection(section.id)}
+                  className={cx(
+                    "cursor-pointer rounded-xl border border-separator-border bg-background-secondary-default px-3 py-1.5 text-body-2-medium text-text-secondary transition-colors",
+                    "hover:border-border-button-hover hover:text-text-primary",
+                  )}
+                >
+                  第 {idx + 1} 部分
+                </button>
+              ))}
+            </div>
+
+            {firstUnansweredId ? (
+              <Button
+                variant="secondary"
+                size="small"
+                leadingIcon={RiFocus3Line}
+                onClick={() => scrollToItem(firstUnansweredId)}
+                className="h-8 rounded-xl px-3 text-body-2-medium"
+              >
+                定位未答题
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         {/* Missing Items Alert Banner */}
@@ -712,7 +607,7 @@ export function QuestionnaireForm({ stepSlug }: QuestionnaireFormProps) {
                 className="mt-0.5 size-5 shrink-0 text-text-error-primary"
                 aria-hidden
               />
-              <div className="min-w-0 flex-1 space-y-2.5">
+              <div className="min-w-0 flex-1 space-y-3">
                 <p className="text-headline-medium text-text-error-primary">
                   {submitError || "存在未作答或格式有误的题目"}
                 </p>
@@ -723,7 +618,7 @@ export function QuestionnaireForm({ stepSlug }: QuestionnaireFormProps) {
                         key={item.itemId}
                         type="button"
                         onClick={() => scrollToItem(item.itemId)}
-                        className="cursor-pointer rounded-xl border border-border-error-default bg-background-primary-default px-2.5 py-1 text-caption-1-medium text-text-error-primary transition-colors hover:bg-notification-error-background"
+                        className="cursor-pointer rounded-xl border border-border-error-default bg-background-primary-default px-3 py-1 text-body-2-medium text-text-error-primary transition-colors hover:bg-notification-error-background"
                       >
                         {item.label}
                       </button>
@@ -758,27 +653,32 @@ export function QuestionnaireForm({ stepSlug }: QuestionnaireFormProps) {
             ),
           )}
 
-          {/* Submit Footer Card */}
+          {/* Clean Submit Footer */}
           <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1">
-                <p className="text-headline-medium text-text-primary">
-                  确认并提交本份问卷
-                </p>
-                <p className="text-body-regular text-text-secondary">
-                  当前已作答{" "}
-                  <span className="text-body-semibold text-text-primary tabular-nums">
-                    {answeredCount} / {totalItems}
-                  </span>{" "}
-                  题。提交后系统将记录北京时间并自动解锁下一步。
-                </p>
+              <div>
+                {remainingCount > 0 && firstUnansweredId ? (
+                  <button
+                    type="button"
+                    onClick={() => scrollToItem(firstUnansweredId)}
+                    className="inline-flex cursor-pointer items-center gap-2 text-headline-medium text-text-secondary transition-colors hover:text-text-primary"
+                  >
+                    <RiFocus3Line className="size-5 shrink-0" aria-hidden />
+                    <span>还有 {remainingCount} 题未完成，点击定位</span>
+                  </button>
+                ) : (
+                  <p className="text-headline-semibold text-text-primary">
+                    全部 {totalItems} 题已完成，可以提交问卷
+                  </p>
+                )}
               </div>
+
               <Button
                 type="submit"
                 variant="primary"
                 disabled={submitting}
                 leadingIcon={submitting ? undefined : RiSendPlane2Line}
-                className="h-12 w-full rounded-2xl px-7 text-headline-medium sm:w-auto"
+                className="h-12 w-full rounded-2xl px-8 text-headline-semibold sm:w-auto"
               >
                 {submitting ? (
                   <span className="inline-flex items-center gap-2">

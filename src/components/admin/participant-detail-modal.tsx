@@ -9,6 +9,7 @@ import {
   RiTimeLine,
 } from "@remixicon/react";
 import { Chip } from "@/components/base/badges/chip";
+import { StatusDot } from "@/components/base/badges/status-dot";
 import { Button } from "@/components/base/buttons/button";
 import { Divider } from "@/components/base/divider/divider";
 import { Input } from "@/components/base/input/input";
@@ -23,6 +24,7 @@ import { toast } from "@/components/base/toast/toast";
 import {
   formatSecondsShort,
   normalizeSessionTiming,
+  parseAdminScores,
   type AdminInterventionRecord,
   type AdminParticipantRow,
   type AdminSubmissionRecord,
@@ -33,10 +35,7 @@ import {
   OVERALL_STATUS_META,
 } from "@/components/study/types";
 import { getSessionTheme } from "@/domain/scales";
-import {
-  formatShanghaiTime,
-  getStepLabel,
-} from "@/domain/state-machine";
+import { formatShanghaiTime, getStepLabel } from "@/domain/state-machine";
 import { cx } from "@/utils/cx";
 
 interface VoidTarget {
@@ -45,25 +44,31 @@ interface VoidTarget {
   label: string;
 }
 
+const SCORE_LABELS: Record<string, string> = {
+  sccTotal: "SCC-12",
+  pssTotal: "PSS-10",
+  uwesTotal: "UWES-9总",
+  uwesMean: "UWES-9均",
+  panasPA: "PANAS-PA",
+  panasNA: "PANAS-NA",
+  vasStress: "压力VAS",
+  vasAnxiety: "焦虑VAS",
+  stateSccTotal: "State SCC-4",
+};
+
 function formatScoreEntries(
   scores: Record<string, number> | null | undefined,
-): string {
-  if (!scores) return "";
-  const labels: Record<string, string> = {
-    sccTotal: "SCC-12",
-    pssTotal: "PSS-10",
-    uwesTotal: "UWES-9总",
-    uwesMean: "UWES-9均",
-    panasPA: "PANAS-PA",
-    panasNA: "PANAS-NA",
-    vasStress: "压力VAS",
-    vasAnxiety: "焦虑VAS",
-    stateSccTotal: "State SCC-4",
-  };
-  return Object.entries(scores)
+  scoresJson: string | Record<string, number> | null | undefined,
+): Array<{ key: string; label: string; value: number }> {
+  const parsed = parseAdminScores(scores, scoresJson);
+  if (!parsed) return [];
+  return Object.entries(parsed)
     .filter(([, val]) => typeof val === "number")
-    .map(([k, val]) => `${labels[k] ?? k}: ${val}`)
-    .join(" · ");
+    .map(([key, value]) => ({
+      key,
+      label: SCORE_LABELS[key] ?? key,
+      value,
+    }));
 }
 
 function resolveTime(
@@ -141,15 +146,13 @@ export function ParticipantDetailModal({
   const sortedSubmissions: AdminSubmissionRecord[] = [
     ...participant.submissions,
   ].sort(
-    (a, b) =>
-      new Date(b.openedAt).getTime() - new Date(a.openedAt).getTime(),
+    (a, b) => new Date(b.openedAt).getTime() - new Date(a.openedAt).getTime(),
   );
 
   const sortedInterventions: AdminInterventionRecord[] = [
     ...participant.interventions,
   ].sort(
-    (a, b) =>
-      new Date(b.enteredAt).getTime() - new Date(a.enteredAt).getTime(),
+    (a, b) => new Date(b.enteredAt).getTime() - new Date(a.enteredAt).getTime(),
   );
 
   return (
@@ -165,7 +168,7 @@ export function ParticipantDetailModal({
             <ModalHeader
               title={
                 <span className="flex flex-wrap items-center gap-2 text-title-3-semibold text-text-primary">
-                  <span>被试详情 · {participant.code}</span>
+                  <span className="tabular-nums">{participant.code}</span>
                   <Chip
                     variant="caption"
                     color={GROUP_CHIP_COLORS[participant.group]}
@@ -182,28 +185,33 @@ export function ParticipantDetailModal({
                   ) : null}
                 </span>
               }
-              description={`所属批次：${participant.batchName}（${participant.batchCode}） · 主流程进度 ${participant.progress.completedCoreSteps}/${participant.progress.totalCoreSteps}`}
+              description={`${participant.batchName}（${participant.batchCode}） · 主流程 ${participant.progress.completedCoreSteps}/${participant.progress.totalCoreSteps} 步`}
               closeLabel="关闭详情"
             />
 
             <ModalBody className="space-y-6 py-3">
-              {/* Session lock bar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-separator-border bg-background-secondary-default px-4 py-3">
-                <div className="space-y-0.5">
-                  <p className="text-body-medium text-text-primary">
-                    并发登录会话状态：
+              {/* Session Lock Status */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-separator-border bg-background-secondary-default px-4 py-3.5">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-body-semibold text-text-primary">
                     {participant.hasActiveSession ? (
-                      <span className="ms-1 text-status-lime-text">
-                        活跃在线
-                      </span>
+                      <StatusDot color="green" />
                     ) : (
-                      <span className="ms-1 text-text-secondary">
-                        当前无活跃会话
+                      <span
+                        aria-hidden
+                        className="inline-flex size-3 shrink-0 items-center justify-center rounded-full bg-background-tertiary-default"
+                      >
+                        <span className="size-1.5 rounded-full bg-text-tertiary" />
                       </span>
                     )}
-                  </p>
+                    <span>
+                      {participant.hasActiveSession
+                        ? "当前会话活跃在线"
+                        : "当前无活跃会话"}
+                    </span>
+                  </div>
                   <p className="text-caption-1-regular text-text-secondary tabular-nums">
-                    最近心跳（北京时间）：
+                    最近心跳：
                     {participant.activeSessionLastSeenShanghai ||
                       resolveTime(null, participant.activeSessionLastSeenAt)}
                   </p>
@@ -227,16 +235,21 @@ export function ParticipantDetailModal({
                       }
                     }}
                   >
-                    {releasing ? "释放中…" : "一键释放会话"}
+                    {releasing ? "释放中…" : "释放会话"}
                   </Button>
                 ) : null}
               </div>
 
-              {/* Session Timings */}
+              {/* Session Timing Audit Cards */}
               <div className="space-y-3">
-                <h3 className="text-headline-semibold text-text-primary">
-                  各节次时序间隔与异常核查
-                </h3>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-headline-semibold text-text-primary">
+                    节次时序核查
+                  </h3>
+                  <span className="text-caption-1-medium text-text-secondary tabular-nums">
+                    {participant.sessionTimings.length} 节
+                  </span>
+                </div>
                 {participant.sessionTimings.length === 0 ? (
                   <p className="rounded-2xl border border-separator-border bg-background-secondary-default/50 px-4 py-3 text-body-regular text-text-secondary">
                     当前批次尚无节次时序记录。
@@ -253,11 +266,11 @@ export function ParticipantDetailModal({
                           className={cx(
                             "rounded-2xl border p-4",
                             t.isAnomaly
-                              ? "border-border-error-default bg-background-tertiary-error/55"
+                              ? "border-border-error-default bg-background-tertiary-error/50"
                               : "border-separator-border bg-background-primary-default",
                           )}
                         >
-                          <div className="mb-2 flex items-center justify-between gap-2">
+                          <div className="mb-2.5 flex items-center justify-between gap-2">
                             <p className="text-body-semibold text-text-primary">
                               第 {t.sessionNumber} 节 · {theme}
                             </p>
@@ -276,7 +289,7 @@ export function ParticipantDetailModal({
                               </Chip>
                             )}
                           </div>
-                          <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-caption-1-regular">
+                          <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-caption-1-regular">
                             <div>
                               <dt className="text-text-tertiary">
                                 节前提交→进干预
@@ -285,7 +298,7 @@ export function ParticipantDetailModal({
                                 className={cx(
                                   "tabular-nums",
                                   t.isPreToInterventionAnomaly
-                                    ? "text-text-error-primary text-caption-1-semibold"
+                                    ? "text-caption-1-semibold text-text-error-primary"
                                     : "text-text-primary",
                                 )}
                               >
@@ -318,7 +331,7 @@ export function ParticipantDetailModal({
                                 className={cx(
                                   "tabular-nums",
                                   t.isInterventionToPostAnomaly
-                                    ? "text-text-error-primary text-caption-1-semibold"
+                                    ? "text-caption-1-semibold text-text-error-primary"
                                     : "text-text-primary",
                                 )}
                               >
@@ -337,7 +350,7 @@ export function ParticipantDetailModal({
 
               <Divider />
 
-              {/* Questionnaire Submissions (including voided) */}
+              {/* Questionnaire Submissions */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-headline-semibold text-text-primary">
@@ -350,7 +363,7 @@ export function ParticipantDetailModal({
 
                 {sortedSubmissions.length === 0 ? (
                   <p className="rounded-2xl border border-separator-border bg-background-secondary-default/50 px-4 py-3 text-body-regular text-text-secondary">
-                    暂无问卷打开或提交记录。
+                    暂无问卷记录。
                   </p>
                 ) : (
                   <div className="space-y-2.5">
@@ -359,8 +372,9 @@ export function ParticipantDetailModal({
                         sub.stepType,
                         sub.sessionNumber,
                       );
-                      const scoreText = formatScoreEntries(
-                        sub.scores ?? sub.scoresJson,
+                      const scoreEntries = formatScoreEntries(
+                        sub.scores,
+                        sub.scoresJson,
                       );
                       return (
                         <div
@@ -373,7 +387,7 @@ export function ParticipantDetailModal({
                           )}
                         >
                           <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div className="min-w-0 space-y-1">
+                            <div className="min-w-0 space-y-1.5">
                               <div className="flex flex-wrap items-center gap-2">
                                 <p className="text-body-semibold text-text-primary">
                                   {label}
@@ -400,6 +414,7 @@ export function ParticipantDetailModal({
                                   </Chip>
                                 )}
                               </div>
+
                               <div className="flex flex-wrap gap-x-4 gap-y-1 text-caption-1-regular text-text-secondary tabular-nums">
                                 <span className="inline-flex items-center gap-1">
                                   <RiTimeLine
@@ -420,11 +435,20 @@ export function ParticipantDetailModal({
                                   )}
                                 </span>
                               </div>
-                              {scoreText ? (
-                                <p className="text-caption-1-medium text-text-primary tabular-nums">
-                                  得分：{scoreText}
-                                </p>
+
+                              {scoreEntries.length > 0 ? (
+                                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                  {scoreEntries.map((item) => (
+                                    <span
+                                      key={item.key}
+                                      className="inline-flex items-center rounded-lg border border-separator-border bg-background-secondary-default px-2 py-0.5 text-caption-1-medium text-text-primary tabular-nums"
+                                    >
+                                      {item.label}: {item.value}
+                                    </span>
+                                  ))}
+                                </div>
                               ) : null}
+
                               {sub.isVoided ? (
                                 <p className="text-caption-1-medium text-text-error-primary">
                                   作废原因：{sub.voidReason || "—"}（
@@ -463,7 +487,7 @@ export function ParticipantDetailModal({
 
               <Divider />
 
-              {/* Intervention Records (including voided) */}
+              {/* Intervention Records */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-headline-semibold text-text-primary">
@@ -496,7 +520,7 @@ export function ParticipantDetailModal({
                           )}
                         >
                           <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div className="min-w-0 space-y-1">
+                            <div className="min-w-0 space-y-1.5">
                               <div className="flex flex-wrap items-center gap-2">
                                 <p className="text-body-semibold text-text-primary">
                                   {label}
@@ -515,6 +539,7 @@ export function ParticipantDetailModal({
                                   </Chip>
                                 )}
                               </div>
+
                               <div className="flex flex-wrap gap-x-4 gap-y-1 text-caption-1-regular text-text-secondary tabular-nums">
                                 <span>
                                   进入：
@@ -538,6 +563,7 @@ export function ParticipantDetailModal({
                                   )}
                                 </span>
                               </div>
+
                               {item.isVoided ? (
                                 <p className="text-caption-1-medium text-text-error-primary">
                                   作废原因：{item.voidReason || "—"}（
@@ -584,7 +610,7 @@ export function ParticipantDetailModal({
         )}
       </Modal>
 
-      {/* Void Confirmation Modal */}
+      {/* Audit-Safe Void Modal */}
       <AlertDialog
         isOpen={Boolean(voidTarget)}
         onOpenChange={(open) => {
@@ -595,7 +621,7 @@ export function ParticipantDetailModal({
         }}
         variant="danger"
         title={`作废并重开「${voidTarget?.label ?? ""}」？`}
-        description="作废后该记录不会被删除，会在导出数据中完整保留并标明作废原因；同时被试端将自动重新解锁该步骤以便重填。"
+        description="作废记录不会被物理删除，将在导出数据中保留并标注作废原因，同时被试端自动重新开放该步骤。"
         cancelLabel="取消"
         confirmLabel="确认作废"
         pendingLabel="处理中…"
@@ -605,7 +631,7 @@ export function ParticipantDetailModal({
         <div className="pt-2">
           <Input
             label="作废原因（必填）"
-            placeholder="例如：误触提前提交、网络卡顿需重填…"
+            placeholder="例如：误触提前提交、网络异常需重填…"
             value={voidReason}
             onChange={setVoidReason}
             isRequired

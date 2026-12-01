@@ -4,20 +4,17 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   RiArrowLeftLine,
+  RiChatSmile3Line,
   RiCheckboxCircleFill,
   RiErrorWarningFill,
   RiExternalLinkLine,
-  RiInformationFill,
   RiLock2Line,
   RiMoonClearLine,
   RiPaletteLine,
-  RiTimeLine,
-  RiChatSmile3Line,
 } from "@remixicon/react";
 import { Chip } from "@/components/base/badges/chip";
 import { Button } from "@/components/base/buttons/button";
 import { AlertDialog } from "@/components/base/modal/modal";
-import { ProgressBar } from "@/components/base/progress/progress";
 import { Skeleton, SkeletonText } from "@/components/base/skeleton/skeleton";
 import { toast } from "@/components/base/toast/toast";
 import { StudyShell } from "@/components/study/study-shell";
@@ -33,14 +30,21 @@ import {
   GROUP3_INSTRUCTION,
   getSessionTheme,
 } from "@/domain/scales";
+import { cx } from "@/utils/cx";
 
 const REFERENCE_REST_SECONDS = 20 * 60;
+const RING_RADIUS = 88;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+export interface InterventionPanelProps {
+  sessionNumberParam: string;
+  initialParticipant?: ParticipantIdentity | null;
+}
 
 export function InterventionPanel({
   sessionNumberParam,
-}: {
-  sessionNumberParam: string;
-}) {
+  initialParticipant = null,
+}: InterventionPanelProps) {
   const router = useRouter();
   const sessionNumber = useMemo(() => {
     if (!/^\d+$/.test(sessionNumberParam)) return null;
@@ -49,7 +53,7 @@ export function InterventionPanel({
   }, [sessionNumberParam]);
 
   const [participant, setParticipant] = useState<ParticipantIdentity | null>(
-    null,
+    initialParticipant,
   );
   const [record, setRecord] = useState<InterventionEnterResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -62,6 +66,7 @@ export function InterventionPanel({
   const [completeError, setCompleteError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
+  // Single API call: POST /api/study/intervention/enter
   useEffect(() => {
     let active = true;
 
@@ -77,28 +82,17 @@ export function InterventionPanel({
       }
 
       try {
-        const [meRes, enterRes] = await Promise.all([
-          fetch("/api/auth/me", { method: "GET", cache: "no-store" }),
-          fetch("/api/study/intervention/enter", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            cache: "no-store",
-            body: JSON.stringify({ sessionNumber }),
-          }),
-        ]);
+        const enterRes = await fetch("/api/study/intervention/enter", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({ sessionNumber }),
+        });
 
         if (!active) return;
-        if (enterRes.status === 401 || meRes.status === 401) {
+        if (enterRes.status === 401) {
           router.replace("/");
           return;
-        }
-
-        const meData = (await meRes.json().catch(() => ({}))) as {
-          participant?: ParticipantIdentity | null;
-        };
-        if (!active) return;
-        if (meData.participant) {
-          setParticipant(meData.participant);
         }
 
         const enterData = (await enterRes.json().catch(() => ({}))) as
@@ -117,7 +111,11 @@ export function InterventionPanel({
           return;
         }
 
-        setRecord(enterData as InterventionEnterResponse);
+        const resolved = enterData as InterventionEnterResponse;
+        if (resolved.participant) {
+          setParticipant(resolved.participant);
+        }
+        setRecord(resolved);
         setNowMs(Date.now());
         setLoading(false);
       } catch {
@@ -137,7 +135,7 @@ export function InterventionPanel({
   }, [router, sessionNumber]);
 
   useEffect(() => {
-    if (!record) return;
+    if (!record || record.group !== "G3") return;
     const timer = window.setInterval(() => {
       setNowMs(Date.now());
     }, 1000);
@@ -157,10 +155,8 @@ export function InterventionPanel({
     0,
     REFERENCE_REST_SECONDS - elapsedSeconds,
   );
-  const referenceProgress = Math.min(
-    100,
-    Math.round((elapsedSeconds / REFERENCE_REST_SECONDS) * 100),
-  );
+  const referenceRatio = Math.min(1, elapsedSeconds / REFERENCE_REST_SECONDS);
+  const ringDashOffset = RING_CIRCUMFERENCE * (1 - referenceRatio);
 
   const canComplete = useMemo(() => {
     if (!record) return false;
@@ -171,11 +167,15 @@ export function InterventionPanel({
   }, [record, remainingMinWait]);
 
   const handleOpenExternal = async () => {
-    if (!record || !record.externalUrl || clickingExternal || sessionNumber === null) {
+    if (
+      !record ||
+      !record.externalUrl ||
+      clickingExternal ||
+      sessionNumber === null
+    ) {
       return;
     }
 
-    // Open in a new tab synchronously within click handler to avoid popup blockers.
     window.open(record.externalUrl, "_blank", "noopener,noreferrer");
 
     setClickingExternal(true);
@@ -261,7 +261,7 @@ export function InterventionPanel({
       <StudyShell participant={participant} backHref="/progress">
         <div className="space-y-6">
           <div className="rounded-3xl border border-separator-border bg-background-primary-default p-8">
-            <Skeleton className="h-7 w-56" />
+            <Skeleton className="h-8 w-56" />
             <SkeletonText lines={3} className="mt-4" />
             <Skeleton className="mt-6 h-12 w-64 rounded-2xl" />
           </div>
@@ -305,213 +305,247 @@ export function InterventionPanel({
   }
 
   const theme = getSessionTheme(sessionNumber);
+  const stepOneDone = Boolean(record.externalClickedAt);
+  const isGroup1 = record.group === "G1";
+  const isGroup2 = record.group === "G2";
+  const isGroup3 = record.group === "G3";
 
   return (
     <StudyShell participant={participant} backHref="/progress">
       <div className="space-y-6">
         {/* Session Header */}
         <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Chip variant="subtle" color={GROUP_CHIP_COLORS[record.group]}>
               {GROUP_SHORT_NAMES[record.group]}
-            </Chip>
-            <Chip variant="caption" color="soft" className="gap-1 px-2">
-              <RiTimeLine className="size-3.5" aria-hidden />
-              进入时间：{record.enteredAtShanghai}
             </Chip>
           </div>
           <h1 className="mt-3 text-title-1-semibold text-text-primary">
             第 {sessionNumber} 节干预 · {theme}
           </h1>
           <p className="mt-2 text-body-regular text-text-secondary">
-            请按照以下指引完成本节干预环节。完成后请立即点击页面下方的「我已完成本次干预」，紧接着完成节后测量。
+            完成后请立即返回本页确认完成，紧接着完成本节节后测量。
           </p>
         </section>
 
-        {/* Group-specific Content Card */}
-        {record.group === "G1" ? (
-          <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
-            <div className="mb-5 flex items-center gap-3">
-              <span className="flex size-11 items-center justify-center rounded-2xl bg-status-blue-background text-status-blue-text">
-                <RiPaletteLine className="size-5.5" aria-hidden />
-              </span>
-              <div>
+        {/* G1 & G2: 2-Step Visual Flow */}
+        {isGroup1 || isGroup2 ? (
+          <div className="space-y-5">
+            {/* Editorial Instruction Card */}
+            <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
+              <div className="mb-4 flex items-center gap-3">
+                <span
+                  className={cx(
+                    "flex size-11 shrink-0 items-center justify-center rounded-2xl",
+                    isGroup1
+                      ? "bg-status-blue-background text-status-blue-text"
+                      : "bg-status-purple-background text-status-purple-text",
+                  )}
+                >
+                  {isGroup1 ? (
+                    <RiPaletteLine className="size-5.5" aria-hidden />
+                  ) : (
+                    <RiChatSmile3Line className="size-5.5" aria-hidden />
+                  )}
+                </span>
                 <h2 className="text-title-2-semibold text-text-primary">
-                  TherAIssist 绘画与对话干预
+                  {isGroup1
+                    ? "TherAIssist 绘画与对话指引"
+                    : "倾心对话平台指引"}
                 </h2>
-                <p className="text-caption-1-regular text-text-secondary">
-                  本次主题：{theme}
+              </div>
+
+              <div className="rounded-2xl border border-separator-border bg-background-secondary-default p-5 sm:p-6">
+                <p className="text-headline-regular leading-relaxed text-text-primary">
+                  {isGroup1
+                    ? GROUP1_INSTRUCTION
+                    : `请在新窗口中登录倾心对话平台，围绕本次主题「${theme}」完成对话，结束后返回本页确认完成。`}
                 </p>
               </div>
-            </div>
+            </section>
 
-            <div className="rounded-2xl border border-accent-300 bg-background-secondary-default p-5">
-              <div className="flex items-start gap-3">
-                <RiInformationFill
-                  className="mt-0.5 size-5 shrink-0 text-status-blue-text"
-                  aria-hidden
-                />
-                <div className="space-y-1.5">
-                  <p className="text-body-semibold text-text-primary">
-                    操作指引（请仔细阅读）
-                  </p>
-                  <p className="text-headline-regular leading-relaxed text-text-primary">
-                    {GROUP1_INSTRUCTION}
+            {/* Two-Step Interactive Flow */}
+            <div className="grid gap-4 md:grid-cols-2">
+              {/* Step 1: Open Platform */}
+              <section
+                className={cx(
+                  "flex flex-col justify-between gap-6 rounded-3xl border p-6 transition-colors sm:p-7",
+                  stepOneDone
+                    ? "border-separator-border bg-background-primary-default"
+                    : "border-accent-500 bg-background-primary-default shadow-sm",
+                )}
+              >
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <span
+                      className={cx(
+                        "inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-body-semibold",
+                        stepOneDone
+                          ? "bg-status-lime-background text-status-lime-text"
+                          : "bg-accent-600 text-text-white",
+                      )}
+                    >
+                      {stepOneDone ? (
+                        <RiCheckboxCircleFill className="size-4" aria-hidden />
+                      ) : null}
+                      步骤 1
+                    </span>
+                    {stepOneDone ? (
+                      <span className="text-body-medium text-status-lime-text">
+                        已打开
+                      </span>
+                    ) : null}
+                  </div>
+                  <h3 className="text-title-3-semibold text-text-primary">
+                    {isGroup1
+                      ? "打开 TherAIssist 平台"
+                      : "打开倾心对话平台"}
+                  </h3>
+                  <p className="text-body-regular text-text-secondary">
+                    点击下方按钮在新窗口中完成本节干预任务。
                   </p>
                 </div>
-              </div>
-            </div>
 
-            <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
-              <Button
-                variant="primary"
-                trailingIcon={RiExternalLinkLine}
-                disabled={!record.externalUrl || clickingExternal}
-                onClick={() => void handleOpenExternal()}
-                className="h-13 rounded-2xl px-7 text-headline-medium"
+                <Button
+                  variant={stepOneDone ? "secondary" : "primary"}
+                  trailingIcon={RiExternalLinkLine}
+                  disabled={!record.externalUrl || clickingExternal}
+                  onClick={() => void handleOpenExternal()}
+                  className="h-12 w-full rounded-2xl text-headline-medium"
+                >
+                  {isGroup1
+                    ? stepOneDone
+                      ? "重新打开 TherAIssist"
+                      : "打开 TherAIssist"
+                    : stepOneDone
+                      ? "重新打开倾心平台"
+                      : "打开倾心平台"}
+                </Button>
+              </section>
+
+              {/* Step 2: Confirm Completion */}
+              <section
+                className={cx(
+                  "flex flex-col justify-between gap-6 rounded-3xl border p-6 transition-colors sm:p-7",
+                  stepOneDone
+                    ? "border-accent-500 bg-background-primary-default shadow-sm"
+                    : "border-separator-border bg-background-secondary-default/70",
+                )}
               >
-                打开 TherAIssist（新窗口）
-              </Button>
-              {record.externalClickedAt ? (
-                <Chip variant="subtle" color="lime" className="gap-1.5 px-3 py-2">
-                  <RiCheckboxCircleFill className="size-4" aria-hidden />
-                  已记录打开链接，完成后请点击下方按钮
-                </Chip>
-              ) : (
-                <span className="text-body-regular text-text-secondary">
-                  请先点击打开外部平台窗口，完成后再返回本页确认完成。
-                </span>
-              )}
-            </div>
-          </section>
-        ) : null}
-
-        {record.group === "G2" ? (
-          <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
-            <div className="mb-5 flex items-center gap-3">
-              <span className="flex size-11 items-center justify-center rounded-2xl bg-status-purple-background text-status-purple-text">
-                <RiChatSmile3Line className="size-5.5" aria-hidden />
-              </span>
-              <div>
-                <h2 className="text-title-2-semibold text-text-primary">
-                  倾心对话平台干预
-                </h2>
-                <p className="text-caption-1-regular text-text-secondary">
-                  本次主题：{theme}
-                </p>
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-separator-border bg-background-secondary-default p-5">
-              <div className="flex items-start gap-3">
-                <RiInformationFill
-                  className="mt-0.5 size-5 shrink-0 text-status-purple-text"
-                  aria-hidden
-                />
-                <div className="space-y-1.5">
-                  <p className="text-body-semibold text-text-primary">
-                    操作指引
-                  </p>
-                  <p className="text-headline-regular leading-relaxed text-text-primary">
-                    请点击下方按钮在新窗口中登录倾心对话平台，围绕本次主题「{theme}」按主试指导完成本次对话。对话结束后，请回到本页面点击下方「我已完成本次干预」并继续填写节后问卷。
+                <div className="space-y-3">
+                  <span
+                    className={cx(
+                      "inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-body-semibold",
+                      stepOneDone
+                        ? "bg-accent-600 text-text-white"
+                        : "bg-background-tertiary-default text-text-tertiary",
+                    )}
+                  >
+                    步骤 2
+                  </span>
+                  <h3
+                    className={cx(
+                      "text-title-3-semibold",
+                      stepOneDone ? "text-text-primary" : "text-text-secondary",
+                    )}
+                  >
+                    返回确认完成
+                  </h3>
+                  <p className="text-body-regular text-text-secondary">
+                    {stepOneDone
+                      ? "干预结束后点击下方按钮，直接进入本节节后测量。"
+                      : "请先完成步骤 1 打开外部平台后，此按钮将自动启用。"}
                   </p>
                 </div>
-              </div>
-            </div>
 
-            <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
-              <Button
-                variant="primary"
-                trailingIcon={RiExternalLinkLine}
-                disabled={!record.externalUrl || clickingExternal}
-                onClick={() => void handleOpenExternal()}
-                className="h-13 rounded-2xl px-7 text-headline-medium"
-              >
-                打开倾心对话平台（新窗口）
-              </Button>
-              {record.externalClickedAt ? (
-                <Chip variant="subtle" color="lime" className="gap-1.5 px-3 py-2">
-                  <RiCheckboxCircleFill className="size-4" aria-hidden />
-                  已记录打开链接，完成后请点击下方按钮
-                </Chip>
-              ) : (
-                <span className="text-body-regular text-text-secondary">
-                  请先点击打开倾心对话平台，完成对话后再返回本页确认。
-                </span>
-              )}
+                <Button
+                  variant="primary"
+                  disabled={!canComplete}
+                  leadingIcon={RiCheckboxCircleFill}
+                  onClick={() => setConfirmOpen(true)}
+                  className="h-12 w-full rounded-2xl text-headline-semibold"
+                >
+                  我已完成本次干预
+                </Button>
+              </section>
             </div>
-          </section>
+          </div>
         ) : null}
 
-        {record.group === "G3" ? (
-          <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
-            <div className="mb-5 flex items-center gap-3">
-              <span className="flex size-11 items-center justify-center rounded-2xl bg-status-cyan-background text-status-cyan-text">
-                <RiMoonClearLine className="size-5.5" aria-hidden />
-              </span>
-              <div>
-                <h2 className="text-title-2-semibold text-text-primary">
-                  安静休息等待环节
-                </h2>
-                <p className="text-caption-1-regular text-text-secondary">
-                  无需跳转外部平台 · 请保持本页面开启
-                </p>
+        {/* G3: Calm Circular SVG Progress Ring + 20:00 Countdown */}
+        {isGroup3 ? (
+          <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-10">
+            <div className="mx-auto flex max-w-xl flex-col items-center text-center">
+              <div className="inline-flex items-center gap-2 rounded-full bg-status-cyan-background px-4 py-1.5 text-body-semibold text-status-cyan-text">
+                <RiMoonClearLine className="size-4.5" aria-hidden />
+                安静休息环节
               </div>
-            </div>
 
-            <div className="rounded-2xl border border-separator-border bg-background-secondary-default p-5">
-              <p className="text-headline-medium leading-relaxed text-text-primary">
+              <p className="mt-5 text-title-2-semibold leading-relaxed text-text-primary">
                 {GROUP3_INSTRUCTION}
               </p>
-              <p className="mt-2 text-body-regular text-text-secondary">
-                在休息期间请尽量减少刷手机或处理紧张事务，放松身心、自然呼吸。时间到达后点击下方按钮进入节后测量。
-              </p>
-            </div>
 
-            <div className="mt-6 grid gap-4 sm:grid-cols-2">
-              <div className="rounded-2xl border border-separator-border bg-background-secondary-default p-5 text-center">
-                <p className="text-caption-1-medium text-text-secondary">
-                  20 分钟参考倒计时
-                </p>
-                <p className="mt-2 text-display-3-semibold text-text-primary tabular-nums">
-                  {formatMmSs(referenceRemaining)}
-                </p>
-                <p className="mt-1 text-caption-1-regular text-text-tertiary">
-                  {referenceRemaining === 0
-                    ? "已满 20 分钟参考休息时长"
-                    : "参考休息时长为 20:00"}
-                </p>
+              {/* Circular SVG Progress Ring */}
+              <div className="relative my-8 flex size-56 items-center justify-center">
+                <svg
+                  viewBox="0 0 200 200"
+                  className="size-full -rotate-90"
+                  role="img"
+                  aria-label={`20 分钟安静休息倒计时，剩余 ${formatMmSs(referenceRemaining)}`}
+                >
+                  <circle
+                    cx="100"
+                    cy="100"
+                    r={RING_RADIUS}
+                    fill="none"
+                    strokeWidth="10"
+                    className="stroke-separator-border"
+                  />
+                  <circle
+                    cx="100"
+                    cy="100"
+                    r={RING_RADIUS}
+                    fill="none"
+                    strokeWidth="10"
+                    strokeLinecap="round"
+                    strokeDasharray={RING_CIRCUMFERENCE}
+                    strokeDashoffset={ringDashOffset}
+                    className="stroke-accent-600 transition-[stroke-dashoffset] duration-700 ease-out"
+                  />
+                </svg>
+
+                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                  <span className="text-body-medium text-text-secondary">
+                    剩余参考时间
+                  </span>
+                  <span className="mt-1 text-display-3-semibold text-text-primary tabular-nums">
+                    {formatMmSs(referenceRemaining)}
+                  </span>
+                  <span className="mt-1.5 text-body-medium text-text-tertiary tabular-nums">
+                    已休息 {formatMmSs(elapsedSeconds)}
+                  </span>
+                </div>
               </div>
 
-              <div className="rounded-2xl border border-separator-border bg-background-secondary-default p-5 text-center">
-                <p className="text-caption-1-medium text-text-secondary">
-                  已安静休息时长
+              {remainingMinWait > 0 ? (
+                <p className="mb-5 text-body-medium text-text-secondary tabular-nums">
+                  还需安静休息 {formatMmSs(remainingMinWait)} 后即可点击完成。
                 </p>
-                <p className="mt-2 text-display-3-semibold text-text-primary tabular-nums">
-                  {formatMmSs(elapsedSeconds)}
-                </p>
-                <p className="mt-1 text-caption-1-regular text-text-tertiary">
-                  {minWaitSeconds > 0
-                    ? remainingMinWait > 0
-                      ? `最短等待要求还剩 ${formatMmSs(remainingMinWait)}`
-                      : "已满足最短等待时长要求"
-                    : "当前未设置强制等待下限"}
-                </p>
-              </div>
-            </div>
+              ) : null}
 
-            <div className="mt-5">
-              <ProgressBar
-                label="20 分钟参考进度"
-                value={referenceProgress}
-                valueLabel={`${referenceProgress}%`}
-                size="md"
-              />
+              <Button
+                variant="primary"
+                disabled={!canComplete}
+                leadingIcon={RiCheckboxCircleFill}
+                onClick={() => setConfirmOpen(true)}
+                className="h-13 w-full max-w-sm rounded-2xl text-headline-semibold"
+              >
+                我已完成本次干预
+              </Button>
             </div>
           </section>
         ) : null}
 
-        {/* Error banner if any */}
         {completeError ? (
           <div
             role="alert"
@@ -526,34 +560,6 @@ export function InterventionPanel({
             </p>
           </div>
         ) : null}
-
-        {/* Completion Action Card */}
-        <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="space-y-1">
-              <p className="text-headline-medium text-text-primary">
-                确认完成本次干预
-              </p>
-              <p className="text-body-regular text-text-secondary">
-                {canComplete
-                  ? "点击确认后将记录本次干预完成时间，并直接进入本节节后测量问卷。"
-                  : record.group === "G3"
-                    ? `请继续安静休息，还需等待 ${formatMmSs(remainingMinWait)} 后按钮将自动启用。`
-                    : "请先点击上方按钮在新窗口打开干预平台，完成后再点击此按钮。"}
-              </p>
-            </div>
-
-            <Button
-              variant="primary"
-              disabled={!canComplete}
-              leadingIcon={RiCheckboxCircleFill}
-              onClick={() => setConfirmOpen(true)}
-              className="h-12 w-full shrink-0 rounded-2xl px-6 text-headline-medium sm:w-auto"
-            >
-              我已完成本次干预
-            </Button>
-          </div>
-        </section>
       </div>
 
       <AlertDialog
@@ -563,13 +569,13 @@ export function InterventionPanel({
         icon={RiCheckboxCircleFill}
         title="确认已完成本次干预？"
         description={
-          record.group === "G1"
-            ? "请确认您已在 TherAIssist 中保存作品并退出登录。确认后系统将记录完成时间并立即进入本节节后测量，且不可撤销。"
-            : record.group === "G2"
-              ? "请确认您已在倾心对话平台完成本次对话。确认后系统将记录完成时间并立即进入本节节后测量，且不可撤销。"
-              : "确认后系统将记录本次安静休息完成时间，并立即进入本节节后测量，且不可撤销。"
+          isGroup1
+            ? "请确认您已在 TherAIssist 中保存作品并退出登录。确认后系统将立即进入本节节后测量，且不可撤销。"
+            : isGroup2
+              ? "请确认您已在倾心对话平台完成本次对话。确认后系统将立即进入本节节后测量，且不可撤销。"
+              : "确认后系统将记录本次安静休息完成时间并立即进入本节节后测量，且不可撤销。"
         }
-        cancelLabel="暂不提交，返回查看"
+        cancelLabel="返回查看"
         confirmLabel="确认完成并进入节后测量"
         pendingLabel="正在记录…"
         onConfirm={handleConfirmComplete}

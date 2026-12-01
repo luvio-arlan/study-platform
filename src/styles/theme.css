@@ -256,6 +256,12 @@
   --color-state-success-text: var(--color-lime-800);
   --color-state-success-base: var(--color-lime-200);
 
+  /* Shenzhen University School of Psychology brand tokens (official Lychee Red #940040) */
+  --color-brand-szu:         #940040;
+  --color-brand-szu-hover:   #7a0035;
+  --color-brand-szu-surface: #fdf2f6;
+  --color-brand-szu-border:  #f0c8d7;
+
   /* Selected control interiors remain light on colored tracks in both themes. */
   --color-control-indicator-background:        var(--color-white);
   --color-control-indicator-background-subtle: var(--color-neutral-100);
@@ -687,6 +693,12 @@
   --color-chart-neutral: var(--color-neutral-800);
   --color-chart-agents-bar:        var(--color-purple-500);
   --color-chart-agents-bar-active: var(--color-purple-600);
+
+  /* Shenzhen University brand tokens (dark mode) */
+  --color-brand-szu:         #f0a6be;
+  --color-brand-szu-hover:   #f6c1d2;
+  --color-brand-szu-surface: color-mix(in srgb, #940040 26%, transparent);
+  --color-brand-szu-border:  color-mix(in srgb, #f0a6be 28%, transparent);
 }
 
 /* Non-default accents (data-accent set by the accent engine) can land on a
@@ -888,6 +900,11 @@
   --color-chart-9-active: var(--color-chart-9-active);
   --color-chart-agents-bar:        var(--color-chart-agents-bar);
   --color-chart-agents-bar-active: var(--color-chart-agents-bar-active);
+
+  --color-brand-szu:         var(--color-brand-szu);
+  --color-brand-szu-hover:   var(--color-brand-szu-hover);
+  --color-brand-szu-surface: var(--color-brand-szu-surface);
+  --color-brand-szu-border:  var(--color-brand-szu-border);
 }
 
 /* ---------------------------------------------------------------------------

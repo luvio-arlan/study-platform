@@ -20,7 +20,12 @@ import {
   formatShanghaiTime,
   StepAccessError,
 } from "@/domain/state-machine";
-import { getParticipantSession, hasActiveParticipantSession } from "./auth";
+import {
+  getParticipantCookieSession,
+  hasActiveParticipantSession,
+  hasAdminSession,
+  refreshParticipantSession,
+} from "./auth";
 import { db } from "./db";
 import { HttpError } from "./http";
 
@@ -30,8 +35,14 @@ const participantRecords = {
   questionnaireSubmissions: { orderBy: [{ openedAt: "asc" }, { id: "asc" }] },
   interventionRecords: { orderBy: [{ enteredAt: "asc" }, { id: "asc" }] },
 } satisfies Prisma.ParticipantInclude;
+// Admin overview never needs raw answers; exports keep loading them via participantRecords.
+const adminOverviewRecords = {
+  ...participantRecords,
+  questionnaireSubmissions: { ...participantRecords.questionnaireSubmissions, omit: { answersJson: true } },
+} satisfies Prisma.ParticipantInclude;
 
 type ParticipantWithRecords = Prisma.ParticipantGetPayload<{ include: typeof participantRecords }>;
+type OverviewParticipant = Prisma.ParticipantGetPayload<{ include: typeof adminOverviewRecords }>;
 type ParticipantIdentity = Pick<ParticipantWithRecords, "id" | "code" | "group"> & {
   batch: { code: string; name: string };
 };
@@ -66,14 +77,22 @@ async function withBatchWrite<T>(work: (tx: Prisma.TransactionClient) => Promise
   });
 }
 
-async function ensureDefaultBatches() {
-  const initialBatches = [
-    { code: "PILOT", name: "预实验批次", sessionOrder: [...DEFAULT_PILOT_SESSION_ORDER], isDefault: true },
-    { code: "FORMAL", name: "正式研究批次", sessionOrder: [...DEFAULT_FORMAL_SESSION_ORDER], isDefault: false },
-  ];
-  const codes = initialBatches.map(({ code }) => code);
-  if (await db.batch.count({ where: { code: { in: codes } } }) === codes.length) return;
+const initialBatches = [
+  { code: "PILOT", name: "预实验批次", sessionOrder: [...DEFAULT_PILOT_SESSION_ORDER], isDefault: true },
+  { code: "FORMAL", name: "正式研究批次", sessionOrder: [...DEFAULT_FORMAL_SESSION_ORDER], isDefault: false },
+];
+const initialBatchCodes = initialBatches.map(({ code }) => code);
 
+function hasDefaultBatches(batches: readonly { code: string }[]) {
+  return initialBatchCodes.every((code) => batches.some((batch) => batch.code === code));
+}
+
+async function ensureDefaultBatches() {
+  if (await db.batch.count({ where: { code: { in: initialBatchCodes } } }) === initialBatchCodes.length) return;
+  await createDefaultBatches();
+}
+
+async function createDefaultBatches() {
   await withBatchWrite(async (tx) => {
     const hasDefault = await tx.batch.count({ where: { isDefault: true } }) > 0;
     await tx.batch.createMany({
@@ -83,14 +102,19 @@ async function ensureDefaultBatches() {
   });
 }
 
-export async function loadPlatformSettings() {
-  const config = await ensurePlatformConfig();
-  await ensureDefaultBatches();
-  const batches = await db.batch.findMany({ orderBy: [{ isDefault: "desc" }, { code: "asc" }] });
-  return { config, batches };
+function findBatches() {
+  return db.batch.findMany({ orderBy: [{ isDefault: "desc" }, { code: "asc" }] });
 }
 
-function participantProgress(participant: ParticipantWithRecords, config: PlatformConfig, now: Date) {
+export async function loadPlatformSettings() {
+  const [config, batches] = await Promise.all([ensurePlatformConfig(), findBatches()]);
+  if (hasDefaultBatches(batches)) return { config, batches };
+
+  await createDefaultBatches();
+  return { config, batches: await findBatches() };
+}
+
+function participantProgress(participant: OverviewParticipant, config: PlatformConfig, now: Date) {
   return computeParticipantProgress({
     batchSessionOrder: participant.batch.sessionOrder,
     followUpOpenAt: participant.batch.followUpOpenAt,
@@ -110,16 +134,18 @@ type StudyContext = {
 };
 
 async function withParticipantStudy<T>(work: (context: StudyContext) => T | Promise<T>) {
+  const cookieSession = await getParticipantCookieSession();
+  if (!cookieSession) throw new HttpError("请先登录", 401);
+
   const result = await db.$transaction(async (tx) => {
     // Refreshing the session locks the participant until the step has been checked and written.
-    const session = await getParticipantSession(tx);
+    const session = await refreshParticipantSession(cookieSession, tx);
     if (!session) throw new HttpError("请先登录", 401);
 
-    const participant = await tx.participant.findUniqueOrThrow({
-      where: { id: session.id },
-      include: participantRecords,
-    });
-    const config = await ensurePlatformConfig(tx);
+    const [participant, config] = await Promise.all([
+      tx.participant.findUniqueOrThrow({ where: { id: session.id }, include: participantRecords }),
+      ensurePlatformConfig(tx),
+    ]);
     const now = new Date();
     const progress = participantProgress(participant, config, now);
     try {
@@ -141,6 +167,15 @@ export function loadParticipantProgress() {
     config: configValues(config),
     progress,
   }));
+}
+
+export async function loadParticipantProgressForSsr() {
+  try {
+    return await loadParticipantProgress();
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 401) return null;
+    throw error;
+  }
 }
 
 function nextAttemptNumber(records: readonly { attemptNumber: number }[]) {
@@ -171,6 +206,7 @@ export function openQuestionnaire(step: QuestionnaireStep) {
       sessionNumber,
       openedAt: formatShanghaiIso(submission.openedAt),
       openedAtShanghai: formatShanghaiTime(submission.openedAt),
+      participant: participantIdentity(participant),
     };
   });
 }
@@ -232,6 +268,7 @@ export function enterIntervention(sessionNumber: number) {
       externalClickedAt: record.externalClickedAt ? formatShanghaiIso(record.externalClickedAt) : null,
       externalUrl: urls[participant.group],
       group3MinWaitSeconds: config.group3MinWaitSeconds,
+      participant: participantIdentity(participant),
     };
   });
 }
@@ -288,6 +325,10 @@ function adminParticipantFields(participant: AdminParticipant) {
   };
 }
 
+function parseScores(scoresJson: string | null) {
+  return scoresJson ? JSON.parse(scoresJson) : null;
+}
+
 function exportSubmission(record: ParticipantWithRecords["questionnaireSubmissions"][number]): ExportSubmissionRecord {
   return {
     id: record.id,
@@ -297,14 +338,14 @@ function exportSubmission(record: ParticipantWithRecords["questionnaireSubmissio
     openedAt: record.openedAt,
     submittedAt: record.submittedAt,
     answers: record.answersJson ? JSON.parse(record.answersJson) : {},
-    scores: record.scoresJson ? JSON.parse(record.scoresJson) : null,
+    scores: parseScores(record.scoresJson),
     isVoided: record.isVoided,
     voidReason: record.voidReason,
     voidedAt: record.voidedAt,
   };
 }
 
-function adminParticipantRow(participant: ParticipantWithRecords, config: PlatformConfig, now: Date) {
+function adminParticipantRow(participant: OverviewParticipant, config: PlatformConfig, now: Date) {
   const progress = participantProgress(participant, config, now);
   const sessionTimings = progress.sessions.map(({ sessionNumber, theme, timing }) => ({ sessionNumber, theme, timing }));
   const anomalyCount = sessionTimings.filter(({ timing }) => timing.isAnomaly).length;
@@ -317,7 +358,8 @@ function adminParticipantRow(participant: ParticipantWithRecords, config: Platfo
     progress,
     submissions: participant.questionnaireSubmissions.map((record) => ({
       ...record,
-      ...exportSubmission(record),
+      stepType: record.type,
+      scores: parseScores(record.scoresJson),
       openedAtShanghai: formatShanghaiTime(record.openedAt),
       submittedAtShanghai: record.submittedAt ? formatShanghaiTime(record.submittedAt) : null,
       voidedAtShanghai: record.voidedAt ? formatShanghaiTime(record.voidedAt) : null,
@@ -342,19 +384,21 @@ export async function buildAdminOverview(filters: {
   onlyAnomalies?: boolean;
 }) {
   const { batchId, group, search, onlyAnomalies } = filters;
-  const { config, batches } = await loadPlatformSettings();
-  const records = await db.participant.findMany({
-    where: {
-      batchId,
-      group,
-      OR: search ? [
-        { code: { contains: search, mode: "insensitive" } },
-        { notes: { contains: search, mode: "insensitive" } },
-      ] : undefined,
-    },
-    include: participantRecords,
-    orderBy: { code: "asc" },
-  });
+  const [{ config, batches }, records] = await Promise.all([
+    loadPlatformSettings(),
+    db.participant.findMany({
+      where: {
+        batchId,
+        group,
+        OR: search ? [
+          { code: { contains: search, mode: "insensitive" } },
+          { notes: { contains: search, mode: "insensitive" } },
+        ] : undefined,
+      },
+      include: adminOverviewRecords,
+      orderBy: { code: "asc" },
+    }),
+  ]);
   const now = new Date();
   const participants = records.map((record) => adminParticipantRow(record, config, now))
     .filter((participant) => !onlyAnomalies || participant.hasAnomaly);
@@ -372,6 +416,24 @@ export async function buildAdminOverview(filters: {
     },
     participants,
   };
+}
+
+type Jsonify<T> = T extends Date
+  ? string
+  : T extends readonly (infer Item)[]
+    ? Jsonify<Item>[]
+    : T extends object
+      ? { [Key in keyof T]: Jsonify<T[Key]> }
+      : T;
+
+// Mirrors the JSON produced by /api/admin/overview so server-rendered data hydrates like fetched data.
+function toJsonSafe<T>(value: T): Jsonify<T> {
+  return JSON.parse(JSON.stringify(value));
+}
+
+export async function loadAdminOverviewForSsr(filters: Parameters<typeof buildAdminOverview>[0] = {}) {
+  if (!await hasAdminSession()) return null;
+  return toJsonSafe(await buildAdminOverview(filters));
 }
 
 export function createParticipants(batchId: string, items: { code: string; group: ParticipantGroup; notes?: string }[]) {
