@@ -14,6 +14,7 @@
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
     "arch:guard": "node scripts/arch-guard.mjs",
+    "lint:arch": "node scripts/arch-guard.mjs",
     "prepare": "git config core.hooksPath .githooks || true",
     "check": "pnpm lint && pnpm typecheck && pnpm arch:guard && pnpm test && pnpm build",
     "deploy:ecs": "bash scripts/deploy-ecs.sh",

@@ -25,8 +25,12 @@ export const participantBatch = z.object({
     notes: z.string().optional(),
   }).refine((item) => item.code.startsWith(`${item.group}-`), {
     path: ["code"], message: "编号前缀必须与组别一致",
-  })).min(1),
+  })).min(1).max(500),
 });
+
+export const participantBatchDelete = z.object({ ids: z.array(text).min(1).max(500) });
+
+export const participantBatchStatus = z.object({ ids: z.array(text).min(1).max(500), isActive: z.boolean() });
 
 export const participantUpdate = z.object({
   isActive: z.boolean().optional(),

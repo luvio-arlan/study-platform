@@ -14,6 +14,8 @@ import {
   type TimingConfig,
 } from "./state-machine";
 import {
+  countVoided,
+  groupByParticipantId,
   isLongStep,
   latestActiveIntervention,
   latestActiveSubmission,
@@ -171,16 +173,14 @@ export function buildSummaryCsv(dataset: ExportDataset): string {
   );
 
   const rows: unknown[][] = [];
+  const submissionsByParticipant = groupByParticipantId(dataset.submissions);
+  const interventionsByParticipant = groupByParticipantId(dataset.interventions);
 
   for (const participant of dataset.participants) {
     const batch = batchById.get(participant.batchId);
     const batchSessionOrder = batch?.sessionOrder ?? [];
-    const pSubs = dataset.submissions.filter(
-      (s) => s.participantId === participant.id,
-    );
-    const pInts = dataset.interventions.filter(
-      (i) => i.participantId === participant.id,
-    );
+    const pSubs = submissionsByParticipant.get(participant.id) ?? [];
+    const pInts = interventionsByParticipant.get(participant.id) ?? [];
 
     const progress = computeParticipantProgress({
       batchSessionOrder,
@@ -191,9 +191,7 @@ export function buildSummaryCsv(dataset: ExportDataset): string {
       config: timingConfig,
     });
 
-    const voidedCount =
-      pSubs.filter((s) => s.isVoided).length +
-      pInts.filter((i) => i.isVoided).length;
+    const voidedCount = countVoided(pSubs) + countVoided(pInts);
 
     const baseline = latestActiveSubmission(pSubs, "BASELINE", null);
     const baselineScores = resolveLongScores(baseline);
@@ -368,13 +366,11 @@ export function buildDetailsCsv(dataset: ExportDataset): string {
 
   // Precompute active session timing per (participantId, sessionNumber) for annotation
   const sessionTimingMap = new Map<string, SessionTimingResult>();
+  const submissionsByParticipant = groupByParticipantId(dataset.submissions);
+  const interventionsByParticipant = groupByParticipantId(dataset.interventions);
   for (const participant of dataset.participants) {
-    const pSubs = dataset.submissions.filter(
-      (s) => s.participantId === participant.id,
-    );
-    const pInts = dataset.interventions.filter(
-      (i) => i.participantId === participant.id,
-    );
+    const pSubs = submissionsByParticipant.get(participant.id) ?? [];
+    const pInts = interventionsByParticipant.get(participant.id) ?? [];
     const sessionSet = new Set<number>();
     for (const s of pSubs) {
       if (s.sessionNumber !== null) sessionSet.add(s.sessionNumber);

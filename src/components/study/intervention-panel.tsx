@@ -12,15 +12,13 @@ import {
   RiMoonClearLine,
   RiPaletteLine,
 } from "@remixicon/react";
-import { Chip } from "@/components/base/badges/chip";
 import { Button } from "@/components/base/buttons/button";
 import { AlertDialog } from "@/components/base/modal/modal";
 import { Skeleton, SkeletonText } from "@/components/base/skeleton/skeleton";
 import { toast } from "@/components/base/toast/toast";
+import { GroupBadge } from "@/components/study/group-badge";
 import { StudyShell } from "@/components/study/study-shell";
 import {
-  GROUP_CHIP_COLORS,
-  GROUP_SHORT_NAMES,
   formatMmSs,
   type InterventionEnterResponse,
   type ParticipantIdentity,
@@ -258,12 +256,16 @@ export function InterventionPanel({
 
   if (loading) {
     return (
-      <StudyShell participant={participant} backHref="/progress">
-        <div className="space-y-6">
-          <div className="rounded-3xl border border-separator-border bg-background-primary-default p-8">
+      <StudyShell
+        participant={participant}
+        backHref="/progress"
+        maxWidthClassName="max-w-5xl"
+      >
+        <div className="space-y-5">
+          <div className="rounded-2xl border border-separator-border bg-background-primary-default p-8">
             <Skeleton className="h-8 w-56" />
             <SkeletonText lines={3} className="mt-4" />
-            <Skeleton className="mt-6 h-12 w-64 rounded-2xl" />
+            <Skeleton className="mt-6 h-11 w-64 rounded-xl" />
           </div>
         </div>
       </StudyShell>
@@ -272,9 +274,13 @@ export function InterventionPanel({
 
   if (blockedError || !record || sessionNumber === null) {
     return (
-      <StudyShell participant={participant} backHref="/progress">
-        <div className="mx-auto max-w-xl rounded-3xl border border-separator-border bg-background-primary-default p-8 text-center shadow-xs sm:p-10">
-          <span className="mx-auto mb-5 flex size-14 items-center justify-center rounded-full bg-notification-error-background text-notification-error-foreground">
+      <StudyShell
+        participant={participant}
+        backHref="/progress"
+        maxWidthClassName="max-w-5xl"
+      >
+        <div className="mx-auto max-w-xl rounded-2xl border border-separator-border bg-background-primary-default p-8 text-center shadow-xs sm:p-10">
+          <span className="mx-auto mb-5 flex size-14 items-center justify-center rounded-full bg-status-rose-background text-status-rose-text">
             {blockedError?.status === 403 ? (
               <RiLock2Line className="size-7" aria-hidden />
             ) : (
@@ -294,7 +300,7 @@ export function InterventionPanel({
               variant="primary"
               leadingIcon={RiArrowLeftLine}
               onClick={() => router.push("/progress")}
-              className="h-11 rounded-2xl px-6"
+              className="h-10 rounded-xl px-5"
             >
               返回进度页
             </Button>
@@ -311,19 +317,21 @@ export function InterventionPanel({
   const isGroup3 = record.group === "G3";
 
   return (
-    <StudyShell participant={participant} backHref="/progress">
+    <StudyShell
+      participant={participant}
+      backHref="/progress"
+      maxWidthClassName="max-w-5xl"
+    >
       <div className="space-y-6">
         {/* Session Header */}
-        <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
+        <section className="rounded-2xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
           <div className="flex flex-wrap items-center gap-2.5">
-            <Chip variant="subtle" color={GROUP_CHIP_COLORS[record.group]}>
-              {GROUP_SHORT_NAMES[record.group]}
-            </Chip>
+            <GroupBadge group={record.group} />
           </div>
-          <h1 className="mt-3 text-title-1-semibold text-text-primary">
+          <h1 className="mt-3 text-title-1-semibold tracking-tight text-text-primary">
             第 {sessionNumber} 节干预 · {theme}
           </h1>
-          <p className="mt-2 text-body-regular text-text-secondary">
+          <p className="mt-1.5 text-body-regular text-text-secondary">
             完成后请立即返回本页确认完成，紧接着完成本节节后测量。
           </p>
         </section>
@@ -332,31 +340,24 @@ export function InterventionPanel({
         {isGroup1 || isGroup2 ? (
           <div className="space-y-5">
             {/* Editorial Instruction Card */}
-            <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
+            <section className="rounded-2xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
               <div className="mb-4 flex items-center gap-3">
-                <span
-                  className={cx(
-                    "flex size-11 shrink-0 items-center justify-center rounded-2xl",
-                    isGroup1
-                      ? "bg-status-blue-background text-status-blue-text"
-                      : "bg-status-purple-background text-status-purple-text",
-                  )}
-                >
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-separator-border bg-background-secondary-default text-foreground-icon-primary">
                   {isGroup1 ? (
-                    <RiPaletteLine className="size-5.5" aria-hidden />
+                    <RiPaletteLine className="size-5" aria-hidden />
                   ) : (
-                    <RiChatSmile3Line className="size-5.5" aria-hidden />
+                    <RiChatSmile3Line className="size-5" aria-hidden />
                   )}
                 </span>
-                <h2 className="text-title-2-semibold text-text-primary">
+                <h2 className="text-title-3-semibold text-text-primary">
                   {isGroup1
                     ? "TherAIssist 绘画与对话指引"
                     : "倾心对话平台指引"}
                 </h2>
               </div>
 
-              <div className="rounded-2xl border border-separator-border bg-background-secondary-default p-5 sm:p-6">
-                <p className="text-headline-regular leading-relaxed text-text-primary">
+              <div className="rounded-xl border border-separator-border bg-background-secondary-default/70 p-5 sm:p-6">
+                <p className="text-body-regular leading-relaxed text-text-primary">
                   {isGroup1
                     ? GROUP1_INSTRUCTION
                     : `请在新窗口中登录倾心对话平台，围绕本次主题「${theme}」完成对话，结束后返回本页确认完成。`}
@@ -369,29 +370,29 @@ export function InterventionPanel({
               {/* Step 1: Open Platform */}
               <section
                 className={cx(
-                  "flex flex-col justify-between gap-6 rounded-3xl border p-6 transition-colors sm:p-7",
+                  "flex flex-col justify-between gap-6 rounded-2xl border p-6 transition-colors sm:p-7",
                   stepOneDone
                     ? "border-separator-border bg-background-primary-default"
-                    : "border-accent-500 bg-background-primary-default shadow-sm",
+                    : "border-accent-border-strong bg-background-primary-default shadow-sm",
                 )}
               >
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-3">
                     <span
                       className={cx(
-                        "inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-body-semibold",
+                        "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-caption-1-semibold",
                         stepOneDone
                           ? "bg-status-lime-background text-status-lime-text"
-                          : "bg-accent-600 text-text-white",
+                          : "bg-accent-text text-accent-foreground",
                       )}
                     >
                       {stepOneDone ? (
-                        <RiCheckboxCircleFill className="size-4" aria-hidden />
+                        <RiCheckboxCircleFill className="size-3.5" aria-hidden />
                       ) : null}
                       步骤 1
                     </span>
                     {stepOneDone ? (
-                      <span className="text-body-medium text-status-lime-text">
+                      <span className="text-body-2-medium text-status-lime-text">
                         已打开
                       </span>
                     ) : null}
@@ -411,7 +412,7 @@ export function InterventionPanel({
                   trailingIcon={RiExternalLinkLine}
                   disabled={!record.externalUrl || clickingExternal}
                   onClick={() => void handleOpenExternal()}
-                  className="h-12 w-full rounded-2xl text-headline-medium"
+                  className="h-11 w-full rounded-xl text-body-semibold"
                 >
                   {isGroup1
                     ? stepOneDone
@@ -426,18 +427,18 @@ export function InterventionPanel({
               {/* Step 2: Confirm Completion */}
               <section
                 className={cx(
-                  "flex flex-col justify-between gap-6 rounded-3xl border p-6 transition-colors sm:p-7",
+                  "flex flex-col justify-between gap-6 rounded-2xl border p-6 transition-colors sm:p-7",
                   stepOneDone
-                    ? "border-accent-500 bg-background-primary-default shadow-sm"
-                    : "border-separator-border bg-background-secondary-default/70",
+                    ? "border-accent-border-strong bg-background-primary-default shadow-sm"
+                    : "border-separator-border bg-background-secondary-default/60",
                 )}
               >
                 <div className="space-y-3">
                   <span
                     className={cx(
-                      "inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-body-semibold",
+                      "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-caption-1-semibold",
                       stepOneDone
-                        ? "bg-accent-600 text-text-white"
+                        ? "bg-accent-text text-accent-foreground"
                         : "bg-background-tertiary-default text-text-tertiary",
                     )}
                   >
@@ -463,7 +464,7 @@ export function InterventionPanel({
                   disabled={!canComplete}
                   leadingIcon={RiCheckboxCircleFill}
                   onClick={() => setConfirmOpen(true)}
-                  className="h-12 w-full rounded-2xl text-headline-semibold"
+                  className="h-11 w-full rounded-xl text-body-semibold"
                 >
                   我已完成本次干预
                 </Button>
@@ -474,14 +475,14 @@ export function InterventionPanel({
 
         {/* G3: Calm Circular SVG Progress Ring + 20:00 Countdown */}
         {isGroup3 ? (
-          <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-10">
+          <section className="rounded-2xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-10">
             <div className="mx-auto flex max-w-xl flex-col items-center text-center">
-              <div className="inline-flex items-center gap-2 rounded-full bg-status-cyan-background px-4 py-1.5 text-body-semibold text-status-cyan-text">
-                <RiMoonClearLine className="size-4.5" aria-hidden />
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-separator-border bg-background-secondary-default px-3.5 py-1 text-caption-1-semibold text-text-secondary">
+                <RiMoonClearLine className="size-4 text-group-g3" aria-hidden />
                 安静休息环节
               </div>
 
-              <p className="mt-5 text-title-2-semibold leading-relaxed text-text-primary">
+              <p className="mt-5 text-title-3-semibold leading-relaxed text-text-primary">
                 {GROUP3_INSTRUCTION}
               </p>
 
@@ -499,7 +500,7 @@ export function InterventionPanel({
                     r={RING_RADIUS}
                     fill="none"
                     strokeWidth="10"
-                    className="stroke-separator-border"
+                    className="stroke-background-tertiary-default"
                   />
                   <circle
                     cx="100"
@@ -510,25 +511,25 @@ export function InterventionPanel({
                     strokeLinecap="round"
                     strokeDasharray={RING_CIRCUMFERENCE}
                     strokeDashoffset={ringDashOffset}
-                    className="stroke-accent-600 transition-[stroke-dashoffset] duration-700 ease-out"
+                    className="stroke-accent-text transition-[stroke-dashoffset] duration-700 ease-out"
                   />
                 </svg>
 
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-body-medium text-text-secondary">
+                  <span className="text-caption-1-medium text-text-secondary">
                     剩余参考时间
                   </span>
                   <span className="mt-1 text-display-3-semibold text-text-primary tabular-nums">
                     {formatMmSs(referenceRemaining)}
                   </span>
-                  <span className="mt-1.5 text-body-medium text-text-tertiary tabular-nums">
+                  <span className="mt-1.5 text-body-2-medium text-text-tertiary tabular-nums">
                     已休息 {formatMmSs(elapsedSeconds)}
                   </span>
                 </div>
               </div>
 
               {remainingMinWait > 0 ? (
-                <p className="mb-5 text-body-medium text-text-secondary tabular-nums">
+                <p className="mb-5 text-body-2-medium text-text-secondary tabular-nums">
                   还需安静休息 {formatMmSs(remainingMinWait)} 后即可点击完成。
                 </p>
               ) : null}
@@ -538,7 +539,7 @@ export function InterventionPanel({
                 disabled={!canComplete}
                 leadingIcon={RiCheckboxCircleFill}
                 onClick={() => setConfirmOpen(true)}
-                className="h-13 w-full max-w-sm rounded-2xl text-headline-semibold"
+                className="h-11 w-full max-w-sm rounded-xl text-body-semibold"
               >
                 我已完成本次干预
               </Button>
@@ -549,13 +550,13 @@ export function InterventionPanel({
         {completeError ? (
           <div
             role="alert"
-            className="flex items-start gap-3 rounded-2xl border border-border-error-default bg-background-tertiary-error p-4"
+            className="flex items-start gap-3 rounded-xl border border-border-error-default bg-status-rose-background p-4"
           >
             <RiErrorWarningFill
-              className="mt-0.5 size-5 shrink-0 text-text-error-primary"
+              className="mt-0.5 size-5 shrink-0 text-status-rose-text"
               aria-hidden
             />
-            <p className="text-body-medium text-text-error-primary">
+            <p className="text-body-medium text-status-rose-text">
               {completeError}
             </p>
           </div>

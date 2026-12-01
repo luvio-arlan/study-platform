@@ -5,7 +5,7 @@ import {
   formatShanghaiTime,
   type TimingConfig,
 } from "./state-machine";
-import { isLongStep, resolveLongScores, resolveShortScores } from "./export-records";
+import { groupByParticipantId, isLongStep, resolveLongScores, resolveShortScores } from "./export-records";
 import type { ExportDataset, ExportJsonPayload } from "./export-types";
 
 /**
@@ -17,6 +17,8 @@ export function buildExportJsonObject(
   dataset: ExportDataset,
 ): ExportJsonPayload {
   const batchById = new Map(dataset.batches.map((b) => [b.id, b]));
+  const submissionsByParticipant = groupByParticipantId(dataset.submissions);
+  const interventionsByParticipant = groupByParticipantId(dataset.interventions);
   const timingConfig: TimingConfig = {
     anomalyThresholdMinutes: dataset.config.anomalyThresholdMinutes,
     anomalyMode: dataset.config.anomalyMode,
@@ -40,10 +42,8 @@ export function buildExportJsonObject(
     participants: dataset.participants.map((p) => {
       const batch = batchById.get(p.batchId);
       const batchSessionOrder = batch?.sessionOrder ?? [];
-      const pSubs = dataset.submissions.filter((s) => s.participantId === p.id);
-      const pInts = dataset.interventions.filter(
-        (i) => i.participantId === p.id,
-      );
+      const pSubs = submissionsByParticipant.get(p.id) ?? [];
+      const pInts = interventionsByParticipant.get(p.id) ?? [];
 
       const progress = computeParticipantProgress({
         batchSessionOrder,

@@ -80,7 +80,6 @@ export interface TextFieldProps
   extends Omit<AriaTextFieldProps, "className">,
     TextFieldContextValue {
   className?: string;
-  children?: ReactNode | ((state: { isRequired: boolean; isInvalid: boolean; isDisabled: boolean; isReadOnly: boolean }) => ReactNode);
 }
 
 export function TextField({
@@ -101,7 +100,7 @@ export function TextField({
           className,
         )}
       >
-        {children as never /* RAC accepts render-prop children */}
+        {children}
       </AriaTextField>
     </TextFieldContext.Provider>
   );
@@ -134,7 +133,7 @@ export interface InputBaseProps extends Omit<AriaInputProps, "size" | "className
 const inputStyles = sortCx({
   field: [
     "relative flex w-full items-center",
-    "rounded-xl border border-border-button-default",
+    "rounded-2lg border border-border-button-default",
     "bg-background-primary-default text-foreground-icon-tertiary shadow-2xs",
     "transition-[border-color,background-color,box-shadow,color] duration-150 ease",
   ].join(" "),
@@ -146,8 +145,8 @@ const inputStyles = sortCx({
 
   // When a leadingAddon is present (Phone basic): tighten left padding.
   fieldWithAddonSize: {
-    medium: "h-9 ps-1 pe-2 py-2", // 36 / 4 / 8 / 8
-    small:  "h-8 ps-1 pe-1.5 py-2",
+    medium: "h-11 ps-1.5 pe-2.5 py-2",
+    small:  "h-9 ps-1 pe-2 py-1.5",
   },
 
   content: "flex w-full items-center gap-2 min-w-0",
@@ -156,8 +155,7 @@ const inputStyles = sortCx({
   input: [
     "min-w-0 flex-1 bg-transparent border-0 outline-none p-0 m-0",
     "font-sans text-body-regular text-text-primary",
-    "placeholder:text-text-tertiary",
-    "focus:placeholder:text-text-primary",
+    "placeholder:text-text-placeholder focus:placeholder:text-text-placeholder/70",
     "disabled:text-input-disabled-text disabled:placeholder:text-input-disabled-text",
     "disabled:cursor-not-allowed",
     "aria-invalid:placeholder:text-text-error-placeholder",
@@ -196,7 +194,7 @@ export function inputFieldClassName(
     // Hover: idle, no focus, no disabled, no invalid
     isHovered && !isFocusWithin && !isDisabled && !isInvalid && "border-border-button-hover",
     // Focus wins over hover
-    isFocusWithin && !isDisabled && !isInvalid && "border-accent-500 ring-4 ring-accent-500/10",
+    isFocusWithin && !isDisabled && !isInvalid && "border-border-button-active ring-2 ring-border-focus-ring/15",
     // Disabled
     isDisabled && "bg-input-disabled-background text-input-disabled-foreground",
     // Invalid
@@ -255,7 +253,7 @@ InputBase.displayName = "InputBase";
 /* -------------------------------------------------------------------------- */
 
 export interface InputProps
-  extends Omit<TextFieldProps, "children">,
+  extends Omit<TextFieldProps, "children" | "spellCheck">,
     Pick<
       InputBaseProps,
       | "leadingIcon"
@@ -264,6 +262,7 @@ export interface InputProps
       | "fieldClassName"
       | "groupRef"
       | "ref"
+      | "spellCheck"
     > {
   label?: ReactNode;
   hint?: ReactNode;
@@ -293,6 +292,7 @@ export function Input({
   trailingIcon,
   leadingAddon,
   fieldClassName,
+  spellCheck,
   ref,
   groupRef,
   className,
@@ -329,6 +329,7 @@ export function Input({
             trailingIcon={trailingIcon}
             leadingAddon={leadingAddon}
             fieldClassName={fieldClassName}
+            spellCheck={spellCheck}
           />
           {isInvalid && errorMessage != null ? (
             <AriaFieldError className={hintTextClassName(true)}>{errorMessage}</AriaFieldError>

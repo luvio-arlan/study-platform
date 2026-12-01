@@ -13,7 +13,7 @@ import {
 import type {
   ListBoxItemProps as AriaListBoxItemProps,
   SelectProps as AriaSelectProps,
-  SelectValueRenderProps as AriaSelectValueRenderProps,
+  SelectValueProps as AriaSelectValueProps,
 } from "react-aria-components";
 import {
   MENU_ITEM,
@@ -86,7 +86,7 @@ export interface SelectProps<T extends object>
   items?: Iterable<T>;
   /** Customise the trigger's rendered value (e.g. a compact flag + dial code).
    *  Falls back to the selected item's own content when omitted. */
-  renderValue?: ReactNode | ((values: AriaSelectValueRenderProps<T>) => ReactNode);
+  renderValue?: AriaSelectValueProps<T>["children"];
   ref?: Ref<HTMLDivElement>;
 }
 
@@ -134,25 +134,25 @@ export function Select<T extends object>({
             ref={triggerRef}
             className={cx(
               "flex w-full cursor-pointer items-center justify-between rounded-2lg",
-              "border border-border-button-default bg-background-primary-default shadow-xs",
+              "border border-border-button-default bg-background-primary-default shadow-2xs",
               "text-text-primary",
-              "transition-[background-color,border-color,box-shadow,padding,font-size] duration-200 ease",
+              "transition-[background-color,border-color,box-shadow,padding,font-size] duration-150 ease",
               "hover:bg-background-primary-hover hover:border-border-button-hover",
-              "outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-border-focus-ring",
+              "outline-none focus-visible:border-border-button-active focus-visible:ring-2 focus-visible:ring-border-focus-ring/15",
               "disabled:cursor-not-allowed disabled:bg-background-primary-disabled disabled:text-text-tertiary disabled:shadow-none",
               size === "sm"
-                ? "gap-1 px-[7px] py-1 text-body-2-medium"
-                : "gap-1.5 px-2.5 py-2 text-body-medium",
+                ? "h-9 gap-1.5 px-3 text-body-medium"
+                : "h-11 gap-2 px-3 text-body-medium",
               triggerClassName,
             )}
           >
-            <AriaSelectValue
+            <AriaSelectValue<T>
               className={cx(
                 "flex min-w-0 items-center truncate",
-                size === "sm" ? "gap-1" : "gap-[5px]",
+                size === "sm" ? "gap-1.5" : "gap-2",
               )}
             >
-              {renderValue as never /* RAC accepts node or render-prop */}
+              {renderValue}
             </AriaSelectValue>
             <ChevronDownSmall
               className={cx(

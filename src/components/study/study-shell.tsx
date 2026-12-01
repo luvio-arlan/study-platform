@@ -58,10 +58,10 @@ export function StudyShell({
 
   return (
     <div className="min-h-screen bg-background-full text-text-primary">
-      <header className="sticky top-0 z-30 border-b border-separator-border bg-background-primary-default/85 backdrop-blur-md">
+      <header className="sticky top-0 z-[var(--z-header)] border-b border-separator-border bg-background-primary-default/90 backdrop-blur-md">
         <div
           className={cx(
-            "mx-auto flex w-full items-center justify-between gap-3 px-4 py-3 sm:px-6",
+            "mx-auto flex h-16 w-full items-center justify-between gap-3 px-4 sm:px-6",
             maxWidthClassName,
           )}
         >
@@ -69,17 +69,17 @@ export function StudyShell({
             {backHref ? (
               <Button
                 variant="secondary"
-                size="small"
+                size="medium"
                 leadingIcon={RiArrowLeftLine}
                 onClick={() => router.push(backHref)}
-                className="h-9 rounded-xl px-3 text-body-medium"
+                className="px-3"
               >
                 {backLabel}
               </Button>
             ) : (
               <Link
                 href="/progress"
-                className="inline-flex min-w-0 items-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                className="inline-flex min-w-0 items-center rounded-2lg outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
               >
                 <SzuBrandLockup variant="compact" />
               </Link>
@@ -88,8 +88,8 @@ export function StudyShell({
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
             {participant ? (
-              <div className="hidden items-center gap-2 rounded-full border border-separator-border bg-background-secondary-default px-3.5 py-1.5 sm:inline-flex">
-                <span className="text-body-semibold text-text-primary tabular-nums">
+              <div className="hidden h-9 items-center gap-2 rounded-full border border-separator-border bg-background-secondary-default/70 px-3.5 sm:inline-flex">
+                <span className="text-body-2-semibold text-text-primary tabular-nums">
                   {participant.code}
                 </span>
                 <span
@@ -107,11 +107,11 @@ export function StudyShell({
             {showLogout && participant ? (
               <Button
                 variant="secondary"
-                size="small"
+                size="medium"
                 leadingIcon={RiLogoutBoxRLine}
                 disabled={loggingOut}
                 onClick={() => void handleLogout()}
-                className="h-9 rounded-xl px-3 text-body-medium"
+                className="px-3"
               >
                 {loggingOut ? "退出中…" : "退出登录"}
               </Button>

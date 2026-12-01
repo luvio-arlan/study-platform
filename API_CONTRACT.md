@@ -54,13 +54,24 @@ Error body shape: `{ error: string, details?: unknown }`.
 - `GET /api/admin/overview`
   - Query params optional: `batchId`, `group`, `search`, `onlyAnomalies` (`"true"`)
   - Returns `{ config, batches, stats: { totalParticipants, activeSessionsCount, completedBaselineCount, completedPostTestCount, anomalyParticipantCount, totalAnomalySessions }, participants: AdminParticipantRow[] }`
-  - Each `AdminParticipantRow` includes: `id, code, group, batchId, batchCode, batchName, isActive, notes, hasActiveSession, activeSessionLastSeenAt, activeSessionLastSeenShanghai, hasAnomaly, anomalyCount, progress, submissions (including voided), interventions (including voided), sessionTimings`.
+  - Each `AdminParticipantRow` includes: `id, code, group, batchId, batchCode, batchName, isActive, notes, hasActiveSession, activeSessionLastSeenAt, activeSessionLastSeenShanghai, hasAnomaly, anomalyCount, progress, submissions (including voided), interventions (including voided), sessionTimings, recordCount, canDelete`.
+  - `recordCount: number` counts all questionnaire submissions (including drafts) and intervention records, including voided records. `canDelete: boolean` is true when `recordCount` is zero. Deletion rechecks eligibility on the server.
 - `POST /api/admin/participants` (batch create)
-  - Body: `{ batchId: string, items: Array<{ code: string, group: "G1" | "G2" | "G3", notes?: string }> }`
+  - Body: `{ batchId: string, items: Array<{ code: string, group: "G1" | "G2" | "G3", notes?: string }> }` (1–500 items)
   - `201 { createdCount: number, skippedCodes: string[], participants }`
 - `PATCH /api/admin/participants/[id]`
   - Body: `{ isActive?: boolean, batchId?: string, group?: "G1" | "G2" | "G3", notes?: string, releaseSession?: boolean }`
   - `200 { participant }`
+- `DELETE /api/admin/participants/[id]`
+  - `200 { ok: true, deletedId: string, deletedCode: string }` when the participant has no questionnaire or intervention records.
+  - `404` if the ID does not exist; `409 { error, details: { submissionCount: number, interventionCount: number } }` if any record exists, including voided records.
+- `POST /api/admin/participants/batch-delete`
+  - Body: `{ ids: string[] }` (1–500 IDs; duplicates are ignored).
+  - `200 { deletedCount: number, deletedIds: string[], deletedCodes: string[], blocked: Array<{ id: string, code: string, submissionCount: number, interventionCount: number, reason: string }>, missingIds: string[] }`.
+  - Deletes only participants with zero records. Existing IDs with records are reported in `blocked`; unknown IDs are reported in `missingIds`.
+- `POST /api/admin/participants/batch-status`
+  - Body: `{ ids: string[], isActive: boolean }` (1–500 IDs; duplicates are ignored).
+  - `200 { updatedCount: number }` counts matching participants; missing IDs are ignored. Deactivation clears both active-session fields; activation leaves them untouched.
 - `POST /api/admin/void`
   - Body: `{ targetType: "QUESTIONNAIRE" | "INTERVENTION", recordId: string, reason: string }`
   - Marks record `isVoided = true, voidReason = reason, voidedAt = new Date()`. Never deletes.

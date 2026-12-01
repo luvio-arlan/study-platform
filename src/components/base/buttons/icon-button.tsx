@@ -23,6 +23,7 @@ import { directionalIconClass } from "@/utils/directional-icon";
  */
 
 type IconButtonSize = "medium" | "small";
+type IconButtonVariant = "secondary" | "ghost" | "danger-ghost";
 
 type IconComponent = ComponentType<{
   className?: string;
@@ -33,6 +34,7 @@ export interface IconButtonProps
   extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
   icon: IconComponent;
   size?: IconButtonSize;
+  variant?: IconButtonVariant;
   /** Accessible name — required since there is no visible label. */
   "aria-label": string;
   ref?: Ref<HTMLButtonElement>;
@@ -42,6 +44,7 @@ export interface IconLinkButtonProps
   extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "children"> {
   icon: IconComponent;
   size?: IconButtonSize;
+  variant?: IconButtonVariant;
   /** Accessible name — required since there is no visible label. */
   "aria-label": string;
   ref?: Ref<HTMLAnchorElement>;
@@ -50,14 +53,31 @@ export interface IconLinkButtonProps
 const styles = sortCx({
   base: [
     "relative inline-flex shrink-0 items-center justify-center overflow-visible rounded-2lg",
-    "bg-background-primary-default/78 text-foreground-icon-primary glass-surface",
-    "border border-border-button-default/85",
     "select-none cursor-pointer button-press-motion",
     "outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-border-focus-ring",
-    "hover:bg-background-primary-default/95 hover:border-border-button-hover",
-    "active:bg-background-primary-active active:border-border-button-active",
-    "disabled:cursor-not-allowed disabled:bg-background-primary-disabled disabled:border-border-button-default disabled:text-icon-button-disabled-foreground disabled:opacity-60 disabled:shadow-none",
+    "disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none",
   ].join(" "),
+  variant: {
+    secondary: [
+      "bg-background-primary-default text-foreground-icon-primary shadow-2xs",
+      "border border-border-button-default",
+      "hover:bg-background-primary-hover hover:border-border-button-hover",
+      "active:bg-background-primary-active active:border-border-button-hover",
+      "disabled:bg-background-primary-disabled disabled:border-border-button-default disabled:text-icon-button-disabled-foreground",
+    ].join(" "),
+    ghost: [
+      "bg-transparent text-text-secondary border border-transparent",
+      "hover:bg-background-secondary-hover hover:text-text-primary",
+      "active:bg-background-tertiary-default",
+      "disabled:text-icon-button-disabled-foreground",
+    ].join(" "),
+    "danger-ghost": [
+      "bg-transparent text-text-tertiary border border-transparent",
+      "hover:bg-status-rose-background hover:text-status-rose-text",
+      "active:bg-status-rose-background active:text-status-rose-text",
+      "disabled:text-icon-button-disabled-foreground",
+    ].join(" "),
+  },
   size: {
     medium: "size-9",
     small: "size-8",
@@ -71,6 +91,7 @@ const styles = sortCx({
 export function IconButton({
   icon: Icon,
   size = "medium",
+  variant = "secondary",
   className,
   type = "button",
   ref,
@@ -80,7 +101,7 @@ export function IconButton({
     <button
       ref={ref}
       type={type}
-      className={cx(styles.base, styles.size[size], className)}
+      className={cx(styles.base, styles.variant[variant], styles.size[size], className)}
       {...props}
     >
       <Icon className={cx(styles.icon[size], directionalIconClass(Icon))} aria-hidden />
@@ -92,6 +113,7 @@ export function IconButton({
 export function IconLinkButton({
   icon: Icon,
   size = "medium",
+  variant = "secondary",
   className,
   ref,
   ...props
@@ -99,7 +121,7 @@ export function IconLinkButton({
   return (
     <a
       ref={ref}
-      className={cx(styles.base, styles.size[size], className)}
+      className={cx(styles.base, styles.variant[variant], styles.size[size], className)}
       {...props}
     >
       <Icon className={cx(styles.icon[size], directionalIconClass(Icon))} aria-hidden />

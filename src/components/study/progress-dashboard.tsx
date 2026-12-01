@@ -5,7 +5,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   RiArrowDownSLine,
   RiArrowRightLine,
-  RiArrowUpSLine,
   RiAwardLine,
   RiCalendarScheduleLine,
   RiCheckboxCircleFill,
@@ -13,17 +12,15 @@ import {
   RiFileList3Line,
   RiLock2Line,
   RiRefreshLine,
-  RiSparkling2Line,
 } from "@remixicon/react";
-import { Chip } from "@/components/base/badges/chip";
+import { StatusDot } from "@/components/base/badges/status-dot";
 import { Button } from "@/components/base/buttons/button";
 import { ProgressBar } from "@/components/base/progress/progress";
 import { Skeleton, SkeletonText } from "@/components/base/skeleton/skeleton";
 import { toast } from "@/components/base/toast/toast";
+import { GroupBadge } from "@/components/study/group-badge";
 import { StudyShell } from "@/components/study/study-shell";
 import {
-  GROUP_CHIP_COLORS,
-  GROUP_SHORT_NAMES,
   stepToHref,
   type StudyProgressResponse,
 } from "@/components/study/types";
@@ -53,28 +50,28 @@ function MilestoneCard({
   return (
     <section
       className={cx(
-        "rounded-3xl border px-6 py-5 transition-colors sm:px-7 sm:py-6",
+        "rounded-2xl border px-6 py-5 transition-colors sm:px-7 sm:py-6",
         isAvailable
-          ? "border-accent-500 bg-background-primary-default shadow-sm"
+          ? "border-accent-border-strong bg-background-primary-default shadow-sm"
           : isCompleted
             ? "border-separator-border bg-background-primary-default"
-            : "border-separator-border bg-background-secondary-default/70",
+            : "border-separator-border bg-background-secondary-default/60",
       )}
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-4">
           <div
             className={cx(
-              "flex size-12 shrink-0 items-center justify-center rounded-2xl border",
+              "flex size-11 shrink-0 items-center justify-center rounded-xl border",
               isCompleted
-                ? "border-separator-border bg-status-lime-background text-status-lime-text"
+                ? "border-transparent bg-status-lime-background text-status-lime-text"
                 : isAvailable
-                  ? "border-accent-500 bg-accent-600 text-text-white"
+                  ? "border-accent-border bg-accent-surface text-accent-text"
                   : "border-separator-border bg-background-tertiary-default text-text-tertiary",
             )}
           >
             {isCompleted ? (
-              <RiCheckboxCircleFill className="size-6" aria-hidden />
+              <RiCheckboxCircleFill className="size-5.5" aria-hidden />
             ) : isLocked ? (
               <RiLock2Line className="size-5" aria-hidden />
             ) : (
@@ -82,10 +79,10 @@ function MilestoneCard({
             )}
           </div>
 
-          <div className="min-w-0 space-y-1">
+          <div className="min-w-0 space-y-0.5">
             <h2
               className={cx(
-                "text-title-2-semibold",
+                "text-title-3-semibold",
                 isLocked ? "text-text-secondary" : "text-text-primary",
               )}
             >
@@ -96,7 +93,7 @@ function MilestoneCard({
                 已解锁，点击右侧按钮开始作答。
               </p>
             ) : isCompleted ? (
-              <p className="text-body-medium text-status-lime-text">已完成</p>
+              <p className="text-body-2-medium text-status-lime-text">已完成</p>
             ) : showLockReason && step.lockReason ? (
               <p className="inline-flex items-center gap-1.5 text-body-regular text-text-secondary">
                 <RiCalendarScheduleLine
@@ -115,20 +112,21 @@ function MilestoneCard({
           {isAvailable ? (
             <Button
               variant="primary"
+              size="medium"
               trailingIcon={RiArrowRightLine}
               onClick={() => onStart(step)}
-              className="h-11 w-full rounded-2xl px-5 text-body-semibold sm:w-auto"
+              className="h-10 w-full rounded-xl px-4 sm:w-auto"
             >
               {actionLabel}
             </Button>
           ) : isCompleted ? (
-            <span className="inline-flex h-10 items-center gap-1.5 rounded-2xl bg-status-lime-background px-4 text-body-medium text-status-lime-text">
+            <span className="inline-flex h-9 items-center gap-1.5 rounded-full bg-status-lime-background px-3.5 text-body-2-medium text-status-lime-text">
               <RiCheckboxCircleFill className="size-4" aria-hidden />
               已完成
             </span>
           ) : (
-            <span className="inline-flex h-10 items-center gap-1.5 rounded-2xl bg-background-tertiary-default px-4 text-body-medium text-text-tertiary">
-              <RiLock2Line className="size-4" aria-hidden />
+            <span className="inline-flex h-9 items-center gap-1.5 rounded-full bg-background-tertiary-default px-3.5 text-body-2-medium text-text-tertiary">
+              <RiLock2Line className="size-3.5" aria-hidden />
               未解锁
             </span>
           )}
@@ -167,27 +165,27 @@ function SessionStepper({
           <div
             key={key}
             className={cx(
-              "flex flex-col justify-between gap-4 rounded-2xl border p-4 transition-colors",
+              "flex flex-col justify-between gap-4 rounded-xl border p-4 transition-colors",
               isAvailable
-                ? "border-accent-500 bg-background-primary-default shadow-xs"
+                ? "border-accent-border-strong bg-accent-surface shadow-2xs"
                 : isCompleted
-                  ? "border-separator-border bg-background-secondary-default/55"
-                  : "border-separator-border bg-background-secondary-default/40",
+                  ? "border-separator-border bg-background-primary-default"
+                  : "border-separator-border bg-background-secondary-default/50",
             )}
           >
             <div className="flex items-center gap-3">
               <span
                 className={cx(
-                  "flex size-8 shrink-0 items-center justify-center rounded-full text-body-semibold tabular-nums",
+                  "flex size-7 shrink-0 items-center justify-center rounded-full text-body-2-semibold tabular-nums",
                   isCompleted
                     ? "bg-status-lime-background text-status-lime-text"
                     : isAvailable
-                      ? "bg-accent-600 text-text-white"
+                      ? "bg-accent-text text-accent-foreground"
                       : "bg-background-tertiary-default text-text-tertiary",
                 )}
               >
                 {isCompleted ? (
-                  <RiCheckboxCircleFill className="size-4.5" aria-hidden />
+                  <RiCheckboxCircleFill className="size-4" aria-hidden />
                 ) : (
                   index
                 )}
@@ -195,7 +193,7 @@ function SessionStepper({
               <div className="min-w-0">
                 <p
                   className={cx(
-                    "text-headline-semibold",
+                    "text-body-semibold",
                     step.status === "LOCKED"
                       ? "text-text-secondary"
                       : "text-text-primary",
@@ -205,7 +203,7 @@ function SessionStepper({
                 </p>
                 <p
                   className={cx(
-                    "text-body-2-medium",
+                    "text-caption-1-medium",
                     isCompleted
                       ? "text-status-lime-text"
                       : isAvailable
@@ -221,9 +219,10 @@ function SessionStepper({
             {isAvailable ? (
               <Button
                 variant="primary"
+                size="medium"
                 trailingIcon={RiArrowRightLine}
                 onClick={() => onStart(step)}
-                className="h-10 w-full rounded-xl text-body-semibold"
+                className="h-9 w-full rounded-2lg"
               >
                 {actionLabel}
               </Button>
@@ -249,18 +248,18 @@ function SessionCard({
     session.intervention.status === "AVAILABLE" ||
     session.post.status === "AVAILABLE";
 
-  // Active session: expanded and highlighted
+  // Active session: expanded and crisp obsidian-bordered
   if (hasAvailable) {
     return (
-      <section className="rounded-3xl border border-accent-500 bg-background-primary-default p-6 shadow-sm sm:p-7">
+      <section className="rounded-2xl border border-accent-border-strong bg-background-primary-default p-6 shadow-sm sm:p-7">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-title-2-semibold text-text-primary">
+          <h3 className="text-title-3-semibold text-text-primary">
             第 {session.sessionNumber} 节 · {session.theme}
           </h3>
-          <Chip variant="subtle" color="blue" className="gap-1.5 px-3">
-            <RiSparkling2Line className="size-4" aria-hidden />
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-separator-border bg-accent-surface px-3 py-1 text-caption-1-semibold text-accent-text">
+            <StatusDot color="indigo" />
             进行中
-          </Chip>
+          </span>
         </div>
 
         <SessionStepper session={session} onStart={onStart} />
@@ -268,7 +267,7 @@ function SessionCard({
     );
   }
 
-  // Completed session: sleek collapsed one-line summary row, expandable on click
+  // Completed session: collapsed one-line summary row, expandable on click
   if (session.isCompleted) {
     return (
       <section className="overflow-hidden rounded-2xl border border-separator-border bg-background-primary-default transition-colors">
@@ -276,33 +275,29 @@ function SessionCard({
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
           aria-expanded={expanded}
-          className="flex w-full cursor-pointer items-center justify-between gap-4 px-5 py-4 text-start transition-colors hover:bg-background-secondary-default/60"
+          className="flex w-full cursor-pointer items-center justify-between gap-4 px-5 py-4 text-start outline-none transition-colors hover:bg-background-secondary-default/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus-ring"
         >
           <div className="flex min-w-0 items-center gap-3">
             <RiCheckboxCircleFill
               className="size-5 shrink-0 text-status-lime-text"
               aria-hidden
             />
-            <span className="truncate text-headline-medium text-text-primary">
+            <span className="truncate text-body-semibold text-text-primary">
               第 {session.sessionNumber} 节 · {session.theme}
             </span>
           </div>
 
           <div className="flex shrink-0 items-center gap-2.5">
-            <span className="text-body-medium text-status-lime-text">
+            <span className="text-body-2-medium text-status-lime-text">
               已完成
             </span>
-            {expanded ? (
-              <RiArrowUpSLine
-                className="size-5 text-text-tertiary"
-                aria-hidden
-              />
-            ) : (
-              <RiArrowDownSLine
-                className="size-5 text-text-tertiary"
-                aria-hidden
-              />
-            )}
+            <RiArrowDownSLine
+              className={cx(
+                "size-4.5 text-text-tertiary transition-transform duration-200",
+                expanded && "rotate-180",
+              )}
+              aria-hidden
+            />
           </div>
         </button>
 
@@ -317,17 +312,17 @@ function SessionCard({
 
   // Locked session: quiet compact row
   return (
-    <section className="flex items-center justify-between gap-4 rounded-2xl border border-separator-border bg-background-secondary-default/60 px-5 py-4">
+    <section className="flex items-center justify-between gap-4 rounded-2xl border border-separator-border bg-background-secondary-default/55 px-5 py-3.5">
       <div className="flex min-w-0 items-center gap-3">
         <RiLock2Line
-          className="size-4.5 shrink-0 text-text-tertiary"
+          className="size-4 shrink-0 text-text-tertiary"
           aria-hidden
         />
-        <span className="truncate text-headline-medium text-text-secondary">
+        <span className="truncate text-body-medium text-text-secondary">
           第 {session.sessionNumber} 节 · {session.theme}
         </span>
       </div>
-      <span className="shrink-0 text-body-medium text-text-tertiary">
+      <span className="shrink-0 text-caption-1-medium text-text-tertiary">
         未解锁
       </span>
     </section>
@@ -431,14 +426,14 @@ export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
 
   if (loading) {
     return (
-      <StudyShell showLogout={false}>
-        <div className="space-y-6">
-          <div className="rounded-3xl border border-separator-border bg-background-primary-default p-7">
+      <StudyShell showLogout={false} maxWidthClassName="max-w-5xl">
+        <div className="space-y-5">
+          <div className="rounded-2xl border border-separator-border bg-background-primary-default p-7">
             <Skeleton className="h-8 w-56" />
             <SkeletonText lines={2} className="mt-4 max-w-xl" />
-            <Skeleton className="mt-6 h-3 w-full rounded-full" />
+            <Skeleton className="mt-6 h-2.5 w-full rounded-full" />
           </div>
-          <div className="rounded-3xl border border-separator-border bg-background-primary-default p-7">
+          <div className="rounded-2xl border border-separator-border bg-background-primary-default p-7">
             <Skeleton className="h-6 w-48" />
             <SkeletonText lines={2} className="mt-3" />
           </div>
@@ -449,9 +444,9 @@ export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
 
   if (error || !data) {
     return (
-      <StudyShell showLogout={false}>
-        <div className="rounded-3xl border border-border-error-default bg-background-primary-default p-8 text-center">
-          <span className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-notification-error-background text-notification-error-foreground">
+      <StudyShell showLogout={false} maxWidthClassName="max-w-5xl">
+        <div className="rounded-2xl border border-border-error-default bg-background-primary-default p-8 text-center">
+          <span className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-status-rose-background text-status-rose-text">
             <RiErrorWarningFill className="size-6" aria-hidden />
           </span>
           <h1 className="text-title-2-semibold text-text-primary">
@@ -492,30 +487,28 @@ export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
   const isWaitingFollowUp = progress.overallStatus === "POST_TEST_COMPLETED";
 
   return (
-    <StudyShell participant={participant}>
+    <StudyShell participant={participant} maxWidthClassName="max-w-5xl">
       <div className="space-y-6">
         {/* Next Action Mission Spotlight Hero */}
-        <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-sm sm:p-8">
-          <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
+        <section className="rounded-2xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center gap-2">
-                <Chip
-                  variant="subtle"
-                  color={GROUP_CHIP_COLORS[participant.group]}
-                >
-                  {GROUP_SHORT_NAMES[participant.group]}
-                </Chip>
+                <GroupBadge group={participant.group} />
               </div>
-              <h1 className="text-title-1-semibold text-text-primary">
-                您好，{participant.code}
-              </h1>
-              <p className="text-headline-regular text-text-secondary">
-                {nextStep
-                  ? `下一步：${nextStep.label}`
-                  : isAllCompleted
-                    ? "您已完成本研究全部测量与随访任务，衷心感谢您的参与！"
-                    : "您已完成全部主流程任务，随访将在开放日期到达后自动解锁。"}
-              </p>
+              <div className="space-y-1">
+                <h1 className="text-title-1-semibold tracking-tight text-text-primary">
+                  您好，
+                  <span className="tabular-nums">{participant.code}</span>
+                </h1>
+                <p className="text-body-regular text-text-secondary">
+                  {nextStep
+                    ? `下一步：${nextStep.label}`
+                    : isAllCompleted
+                      ? "您已完成本研究全部测量与随访任务，衷心感谢您的参与！"
+                      : "您已完成全部主流程任务，随访将在开放日期到达后自动解锁。"}
+                </p>
+              </div>
             </div>
 
             {nextStep ? (
@@ -523,24 +516,28 @@ export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
                 variant="primary"
                 trailingIcon={RiArrowRightLine}
                 onClick={() => handleStartStep(nextStep)}
-                className="h-13 shrink-0 rounded-2xl px-6 text-headline-semibold"
+                className="h-11 shrink-0 rounded-xl px-5 text-body-semibold"
               >
                 {`开始${nextStep.label}`}
               </Button>
             ) : (
-              <div className="inline-flex shrink-0 items-center gap-2.5 rounded-2xl bg-status-lime-background px-5 py-3 text-headline-semibold text-status-lime-text">
-                <RiAwardLine className="size-5.5" aria-hidden />
-                {isAllCompleted ? "全部完成" : isWaitingFollowUp ? "主流程已完成" : "已完成"}
+              <div className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-status-lime-background px-4 text-body-semibold text-status-lime-text">
+                <RiAwardLine className="size-5" aria-hidden />
+                {isAllCompleted
+                  ? "全部完成"
+                  : isWaitingFollowUp
+                    ? "主流程已完成"
+                    : "已完成"}
               </div>
             )}
           </div>
 
-          <div className="mt-6 rounded-2xl border border-separator-border bg-background-secondary-default px-5 py-4">
+          <div className="mt-6 rounded-xl border border-separator-border bg-accent-surface px-5 py-4">
             <ProgressBar
               label="主流程进度"
               value={corePercent}
               valueLabel={`${progress.completedCoreSteps} / ${progress.totalCoreSteps}`}
-              size="lg"
+              size="md"
             />
           </div>
         </section>
@@ -556,10 +553,10 @@ export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
         {/* Configured Sessions */}
         <div className="space-y-3">
           <div className="flex items-center justify-between px-1 pt-1">
-            <h2 className="text-title-3-semibold text-text-primary">
+            <h2 className="text-headline-semibold text-text-primary">
               阶段干预与节次测量
             </h2>
-            <span className="text-body-medium text-text-secondary tabular-nums">
+            <span className="text-body-2-medium text-text-secondary tabular-nums">
               {completedSessionCount} / {progress.sessions.length} 节
             </span>
           </div>

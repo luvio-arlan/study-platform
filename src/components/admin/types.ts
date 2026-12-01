@@ -1,3 +1,4 @@
+import type { StatusDotColor } from "@/components/base/badges/status-dot";
 import type { StudyGroup } from "@/domain/scales";
 import type {
   AnomalyMode,
@@ -121,6 +122,8 @@ export interface AdminParticipantRow {
   batchName: string;
   isActive: boolean;
   notes: string | null;
+  recordCount?: number;
+  canDelete?: boolean;
   hasActiveSession: boolean;
   activeSessionLastSeenAt: string | null;
   activeSessionLastSeenShanghai: string | null;
@@ -130,6 +133,54 @@ export interface AdminParticipantRow {
   submissions: AdminSubmissionRecord[];
   interventions: AdminInterventionRecord[];
   sessionTimings: AdminSessionTimingEntry[];
+}
+
+export interface DeleteParticipantResponse {
+  ok: boolean;
+  deletedId: string;
+  deletedCode: string;
+}
+
+export interface BatchDeleteBlockedEntry {
+  id: string;
+  code: string;
+  submissionCount: number;
+  interventionCount: number;
+  reason: string;
+}
+
+export interface BatchDeleteParticipantsResponse {
+  deletedCount: number;
+  deletedIds: string[];
+  deletedCodes: string[];
+  blocked: BatchDeleteBlockedEntry[];
+  missingIds: string[];
+}
+
+export interface BatchStatusParticipantsResponse {
+  updatedCount: number;
+}
+
+export const OVERALL_STATUS_DOT_COLOR: Record<
+  ParticipantOverallStatus,
+  StatusDotColor
+> = {
+  NOT_STARTED: "neutral",
+  IN_PROGRESS: "indigo",
+  POST_TEST_COMPLETED: "green",
+  FOLLOW_UP_OPEN: "yellow",
+  ALL_COMPLETED: "green",
+};
+
+export function getParticipantRecordCount(row: AdminParticipantRow): number {
+  return row.recordCount ?? row.submissions.length + row.interventions.length;
+}
+
+export function canDeleteParticipant(row: AdminParticipantRow): boolean {
+  return (
+    row.canDelete ??
+    (row.submissions.length === 0 && row.interventions.length === 0)
+  );
 }
 
 export interface AdminOverviewStats {

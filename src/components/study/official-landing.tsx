@@ -9,7 +9,6 @@ import {
   RiGuideLine,
   RiHeartPulseLine,
   RiLockPasswordLine,
-  RiShieldCheckLine,
   RiShieldUserLine,
   RiSurveyLine,
 } from "@remixicon/react";
@@ -58,23 +57,23 @@ export function OfficialLanding({
   return (
     <div className="flex min-h-screen flex-col bg-background-full text-text-primary">
       {/* Sticky Official Navbar */}
-      <header className="sticky top-0 z-30 border-b border-separator-border bg-background-primary-default/85 backdrop-blur-md">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+      <header className="sticky top-0 z-[var(--z-header)] border-b border-separator-border bg-background-primary-default/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           <Link
             href="/"
-            className="inline-flex min-w-0 items-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+            className="inline-flex min-w-0 items-center rounded-2lg outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
           >
             <SzuBrandLockup variant="navbar" />
           </Link>
 
           <nav
             aria-label="主导航"
-            className="flex shrink-0 items-center gap-2 sm:gap-3"
+            className="flex shrink-0 items-center gap-2 sm:gap-2.5"
           >
             <ThemeToggle appearance="segmented" size="small" />
             <Link
               href="/admin/login"
-              className="hidden h-9 items-center gap-1.5 rounded-xl px-3 text-body-medium text-text-secondary transition-colors hover:bg-background-secondary-default hover:text-text-primary sm:inline-flex"
+              className="hidden h-9 items-center gap-1.5 rounded-2lg px-3 text-body-medium text-text-secondary outline-none transition-colors hover:bg-background-secondary-default hover:text-text-primary focus-visible:ring-2 focus-visible:ring-border-focus-ring sm:inline-flex"
             >
               <RiShieldUserLine className="size-4" aria-hidden />
               主试端
@@ -82,9 +81,9 @@ export function OfficialLanding({
             <ButtonLink
               href={loginHref}
               variant="primary"
-              size="small"
+              size="medium"
               trailingIcon={RiArrowRightLine}
-              className="h-9 rounded-xl px-3.5 text-body-semibold"
+              className="px-3.5"
             >
               {loginCtaLabel}
             </ButtonLink>
@@ -95,12 +94,15 @@ export function OfficialLanding({
       <main className="flex-1">
         <PageTransition variant="enter">
           {/* Above-the-fold Hero */}
-          <section className="relative overflow-hidden border-b border-separator-border">
+          <section className="relative border-b border-separator-border">
             <div className="mx-auto grid w-full max-w-6xl items-center gap-12 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-12 lg:gap-12 lg:py-24">
               {/* Left Narrative Column */}
               <div className="space-y-8 lg:col-span-7">
-                <div className="inline-flex items-center gap-2 rounded-full border border-brand-szu-border bg-brand-szu-surface px-4 py-1.5 text-body-semibold text-brand-szu">
-                  <RiShieldCheckLine className="size-4 shrink-0" aria-hidden />
+                <div className="inline-flex items-center gap-2 rounded-full border border-separator-border bg-background-primary-default px-3.5 py-1 text-caption-1-semibold text-text-secondary shadow-2xs">
+                  <span
+                    aria-hidden
+                    className="size-1.5 shrink-0 rounded-full bg-brand-szu"
+                  />
                   <span>深圳大学心理学院 · 心理研究二</span>
                 </div>
 
@@ -124,14 +126,14 @@ export function OfficialLanding({
                       className="flex flex-col gap-3 rounded-2xl border border-separator-border bg-background-primary-default p-4 shadow-2xs"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="flex size-9 items-center justify-center rounded-xl bg-brand-szu-surface text-brand-szu">
-                          <Icon className="size-5" aria-hidden />
+                        <span className="flex size-9 items-center justify-center rounded-xl border border-separator-border bg-background-secondary-default text-foreground-icon-primary">
+                          <Icon className="size-4.5" aria-hidden />
                         </span>
-                        <span className="text-body-semibold text-text-tertiary tabular-nums">
+                        <span className="text-caption-1-semibold text-text-tertiary tabular-nums">
                           {step}
                         </span>
                       </div>
-                      <p className="text-headline-semibold text-text-primary">
+                      <p className="text-body-semibold text-text-primary">
                         {title}
                       </p>
                     </div>
@@ -152,12 +154,12 @@ export function OfficialLanding({
               {PILLARS.map(({ title, description, icon: Icon }) => (
                 <div
                   key={title}
-                  className="flex flex-col gap-3 rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-2xs sm:p-7"
+                  className="flex flex-col gap-3 rounded-2xl border border-separator-border bg-background-primary-default p-6 shadow-2xs sm:p-7"
                 >
-                  <span className="flex size-11 items-center justify-center rounded-2xl border border-separator-border bg-background-secondary-default text-text-primary">
-                    <Icon className="size-5.5" aria-hidden />
+                  <span className="flex size-10 items-center justify-center rounded-xl border border-separator-border bg-background-secondary-default text-foreground-icon-primary">
+                    <Icon className="size-5" aria-hidden />
                   </span>
-                  <h2 className="text-title-3-semibold text-text-primary">
+                  <h2 className="text-headline-semibold text-text-primary">
                     {title}
                   </h2>
                   <p className="text-body-regular leading-relaxed text-text-secondary">
@@ -171,12 +173,12 @@ export function OfficialLanding({
       </main>
 
       {/* Minimal Official Footer */}
-      <footer className="border-t border-separator-border bg-background-primary-default/60">
+      <footer className="border-t border-separator-border bg-background-primary-default">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-7 sm:px-6">
           <SzuBrandLockup variant="footer" />
           <Link
             href="/admin/login"
-            className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-body-medium text-text-secondary transition-colors hover:bg-background-secondary-default hover:text-text-primary"
+            className="inline-flex h-9 items-center gap-1.5 rounded-2lg px-3 text-body-medium text-text-secondary outline-none transition-colors hover:bg-background-secondary-default hover:text-text-primary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
           >
             <RiShieldUserLine className="size-4" aria-hidden />
             主试管理端

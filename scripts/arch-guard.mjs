@@ -5,6 +5,10 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+const { budgets: { maxBusinessFileLines } } = JSON.parse(readFileSync(resolve(root, "budget.json"), "utf8"));
+if (!Number.isSafeInteger(maxBusinessFileLines) || maxBusinessFileLines < 1) {
+  throw new Error("budget.json: maxBusinessFileLines must be a positive integer.");
+}
 const failures = [];
 const codeExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 const testPath = /(?:^|\/)(?:__tests__|tests?)(?:\/)|\.(?:test|spec)\./;
@@ -66,9 +70,9 @@ function checkSource(path) {
 
   if (business) {
     const lines = source.getLineStarts().length - Number(text === "" || /[\r\n]$/.test(text));
-    if (lines > 800) {
+    if (lines > maxBusinessFileLines) {
       fail("MAX_FILE_LINES", path, `This business file has ${lines} lines; oversized modules are harder to review and change.`,
-        "Split it by responsibility so each business file is at most 800 lines.");
+        `Split it by responsibility so each business file is at most ${maxBusinessFileLines} lines.`);
     }
     const suppression = /@ts-(?:ignore|expect-error)\b/.exec(text);
     if (suppression) reportTypeEscape(location(suppression.index), suppression[0]);
@@ -106,6 +110,10 @@ function checkSource(path) {
     if (ui) {
       if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) {
         checkColor(node.getText(source), node.getStart(source));
+        if (/(?<![\w-])dark:/.test(node.text)) {
+          fail("NO_DARK_COLOR_OVERRIDE_IN_UI", location(node.getStart(source)), "Manual dark: overrides bypass BoardUI semantic theming.",
+            "Remove the dark: variant and use a BoardUI semantic utility or a theme-aware token from src/styles.");
+        }
       }
       if (ts.isIfStatement(node) && /^\(*loading\)*\|\|\(*!\(*data\)*$/.test(node.expression.getText(source).replace(/\s/g, ""))) {
         fail("NO_INFINITE_SKELETON_GUARD", location(node.getStart(source)), "Treating missing data as loading can leave the skeleton visible after a failed request.",

@@ -352,6 +352,8 @@ function adminParticipantRow(participant: OverviewParticipant, config: PlatformC
 
   return {
     ...adminParticipantFields(participant),
+    recordCount: participant.questionnaireSubmissions.length + participant.interventionRecords.length,
+    canDelete: participant.questionnaireSubmissions.length === 0 && participant.interventionRecords.length === 0,
     hasActiveSession: hasActiveParticipantSession(participant, now),
     hasAnomaly: progress.hasAnyTimingAnomaly,
     anomalyCount,
@@ -478,6 +480,72 @@ export async function updateParticipant(id: string, changes: {
     select: adminParticipantSelect,
   });
   return adminParticipantFields(participant);
+}
+
+export async function deleteParticipant(id: string) {
+  return db.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<Array<{ id: string; code: string }>>`
+      SELECT id, code FROM "Participant" WHERE id = ${id} FOR UPDATE`;
+    if (!rows.length) throw new HttpError("被试编号不存在", 404);
+
+    const where = { participantId: id };
+    const [submissionCount, interventionCount] = await Promise.all([
+      tx.questionnaireSubmission.count({ where }),
+      tx.interventionRecord.count({ where }),
+    ]);
+    if (submissionCount > 0 || interventionCount > 0) {
+      throw new HttpError("该编号已有施测或干预记录，为保证研究数据审计完整不可删除；如需禁止登录请改用停用。", 409,
+        { submissionCount, interventionCount });
+    }
+
+    await tx.participant.delete({ where: { id } });
+    return { ok: true, deletedId: rows[0].id, deletedCode: rows[0].code };
+  });
+}
+
+export async function deleteParticipantsBatch(rawIds: readonly string[]) {
+  const ids = [...new Set(rawIds)];
+  return db.$transaction(async (tx) => {
+    const locked = ids.length ? await tx.$queryRaw<Array<{ id: string; code: string }>>`
+      SELECT id, code FROM "Participant" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE` : [];
+    const lockedIds = locked.map(({ id }) => id);
+    const lockedIdSet = new Set(lockedIds);
+    const missingIds = ids.filter((id) => !lockedIdSet.has(id));
+    if (!locked.length) return { deletedCount: 0, deletedIds: [], deletedCodes: [], blocked: [], missingIds };
+
+    const where = { participantId: { in: lockedIds } };
+    const [submissions, interventions] = await Promise.all([
+      tx.questionnaireSubmission.groupBy({ by: ["participantId"], where, _count: { _all: true } }),
+      tx.interventionRecord.groupBy({ by: ["participantId"], where, _count: { _all: true } }),
+    ]);
+    const submissionCounts = new Map(submissions.map(({ participantId, _count }) => [participantId, _count._all]));
+    const interventionCounts = new Map(interventions.map(({ participantId, _count }) => [participantId, _count._all]));
+    const deletedIds: string[] = [];
+    const deletedCodes: string[] = [];
+    const blocked: { id: string; code: string; submissionCount: number; interventionCount: number; reason: string }[] = [];
+    for (const { id, code } of locked) {
+      const submissionCount = submissionCounts.get(id) ?? 0;
+      const interventionCount = interventionCounts.get(id) ?? 0;
+      if (submissionCount > 0 || interventionCount > 0) {
+        blocked.push({ id, code, submissionCount, interventionCount, reason: "已有施测或干预记录，不可删除" });
+      } else {
+        deletedIds.push(id);
+        deletedCodes.push(code);
+      }
+    }
+
+    if (deletedIds.length) await tx.participant.deleteMany({ where: { id: { in: deletedIds } } });
+    return { deletedCount: deletedIds.length, deletedIds, deletedCodes, blocked, missingIds };
+  });
+}
+
+export async function updateParticipantsStatusBatch(rawIds: readonly string[], isActive: boolean) {
+  const ids = [...new Set(rawIds)];
+  const result = await db.participant.updateMany({
+    where: { id: { in: ids } },
+    data: { isActive, ...(isActive ? {} : { activeSessionToken: null, activeSessionLastSeenAt: null }) },
+  });
+  return { updatedCount: result.count };
 }
 
 export async function voidStudyRecord(targetType: "QUESTIONNAIRE" | "INTERVENTION", recordId: string, reason: string) {

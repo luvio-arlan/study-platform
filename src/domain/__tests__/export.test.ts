@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { budgets } from "../../../budget.json";
 import {
   UTF8_BOM,
   buildDetailsCsv,
@@ -288,5 +290,73 @@ describe("CSV escaping & export serializers", () => {
     expect(parsed.participants[0].sessionTimings[0].timing.isAnomaly).toBe(
       true,
     );
+  });
+
+  it("preserves export bytes, row counts and participant order within the 300-participant budgets", () => {
+    const sessionOrder = [1, 2, 3, 4];
+    const participants = Array.from({ length: 300 }, (_, index) => {
+      const number = String(index + 1).padStart(3, "0");
+      return { ...sampleDataset.participants[0], id: `p-${number}`, code: `G1-P${number}` };
+    });
+    const submissionTemplates = [
+      ...sampleDataset.submissions.slice(0, 2),
+      ...sessionOrder.flatMap((sessionNumber) => sampleDataset.submissions.slice(2).map((record) => ({
+        ...record, id: `${record.id}-${sessionNumber}`, sessionNumber,
+      }))),
+    ];
+    const interventionTemplates = [
+      ...sessionOrder.map((sessionNumber) => ({
+        ...sampleDataset.interventions[0], id: `int-${sessionNumber}`, sessionNumber,
+      })),
+      {
+        ...sampleDataset.interventions[0], id: "int-voided", isVoided: true,
+        voidReason: "重试", voidedAt: "2026-06-01T01:45:00Z",
+      },
+    ];
+    const dataset: ExportDataset = {
+      ...sampleDataset,
+      batches: [{ ...sampleDataset.batches[0], sessionOrder }],
+      participants,
+      submissions: submissionTemplates.flatMap((record) => participants.map(({ id }) => ({
+        ...record, id: `${id}-${record.id}`, participantId: id,
+      }))),
+      interventions: interventionTemplates.flatMap((record) => participants.map(({ id }) => ({
+        ...record, id: `${id}-${record.id}`, participantId: id,
+      }))),
+    };
+
+    function withinBudget(build: (data: ExportDataset) => string, limitMs: number) {
+      const start = performance.now();
+      const output = build(dataset);
+      expect(performance.now() - start, build.name).toBeLessThanOrEqual(limitMs);
+      return output;
+    }
+
+    const summary = withinBudget(buildSummaryCsv, budgets.exportSummaryCsv300ParticipantsMs);
+    const details = withinBudget(buildDetailsCsv, budgets.exportDetailsCsv300ParticipantsMs);
+    const json = withinBudget(buildExportJson, budgets.exportJson300ParticipantsMs);
+
+    const [summaryHeader, ...summaryRows] = parseCsv(summary);
+    const [, ...detailRows] = parseCsv(details);
+    const parsed: { participants: { code: string; submissions: unknown[]; interventions: unknown[] }[] } = JSON.parse(json);
+    const codes = participants.map(({ code }) => code);
+    expect(summaryRows).toHaveLength(300);
+    expect(detailRows).toHaveLength(4500);
+    expect(parsed.participants).toHaveLength(300);
+    expect(summaryRows.map((row) => row[0])).toEqual(codes);
+    expect(detailRows.map((row) => row[2])).toEqual(codes.flatMap((code) => Array<string>(15).fill(code)));
+    expect(parsed.participants.map(({ code }) => code)).toEqual(codes);
+    expect(parsed.participants.every(({ submissions, interventions }) =>
+      submissions.length === 10 && interventions.length === 5)).toBe(true);
+    const voidedColumn = summaryHeader.indexOf("voidedRecordCount");
+    expect(summaryRows.every((row) => row[voidedColumn] === "2")).toBe(true);
+
+    // Golden digests captured before replacing per-participant scans with indexes.
+    const sha256 = (output: string) => createHash("sha256").update(output).digest("hex");
+    expect({ summary: sha256(summary), details: sha256(details), json: sha256(json) }).toEqual({
+      summary: "f83e473e9095e3682666b032b4d5be0962144696b74b9401b88c59fbecd463ea",
+      details: "30157cca885cb1c01cf802fcdc2cf6d951845c9a28b1113c3124a779e0650f42",
+      json: "a9a017d48eb63b3a1ab222fa209b8e55b283182744f3f56d0f50195ad5abd1ec",
+    });
   });
 });

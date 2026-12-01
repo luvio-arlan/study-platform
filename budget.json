@@ -1,0 +1,9 @@
+{
+  "schemaVersion": "1.0",
+  "budgets": {
+    "exportSummaryCsv300ParticipantsMs": 500,
+    "exportDetailsCsv300ParticipantsMs": 800,
+    "exportJson300ParticipantsMs": 500,
+    "maxBusinessFileLines": 800
+  }
+}

@@ -59,9 +59,9 @@ export interface InterventionEnterResponse {
 }
 
 export const GROUP_CHIP_COLORS: Record<StudyGroup, ChipColor> = {
-  G1: "blue",
-  G2: "purple",
-  G3: "cyan",
+  G1: "gray",
+  G2: "neutral",
+  G3: "soft",
 };
 
 export const GROUP_SHORT_NAMES: Record<StudyGroup, string> = {
@@ -77,7 +77,7 @@ export const OVERALL_STATUS_META: Record<
   NOT_STARTED: { label: "待开始", color: "neutral" },
   IN_PROGRESS: { label: "进行中", color: "blue" },
   POST_TEST_COMPLETED: { label: "已完成主流程", color: "lime" },
-  FOLLOW_UP_OPEN: { label: "随访已开放", color: "purple" },
+  FOLLOW_UP_OPEN: { label: "随访已开放", color: "neutral" },
   ALL_COMPLETED: { label: "全部完成", color: "lime" },
 };
 

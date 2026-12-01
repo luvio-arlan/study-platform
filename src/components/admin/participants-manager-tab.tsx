@@ -3,36 +3,51 @@
 import { useMemo, useState } from "react";
 import {
   RiAddLine,
-  RiCheckLine,
+  RiDeleteBin6Line,
+  RiEditLine,
+  RiEyeLine,
   RiLogoutCircleRLine,
-  RiUserAddLine,
 } from "@remixicon/react";
-import { Chip } from "@/components/base/badges/chip";
+import { Focusable } from "react-aria-components";
+import { StatusDot } from "@/components/base/badges/status-dot";
 import { Button } from "@/components/base/buttons/button";
+import { IconButton } from "@/components/base/buttons/icon-button";
+import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Input } from "@/components/base/input/input";
 import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from "@/components/base/segmented-control/segmented-control";
+  AlertDialog,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+} from "@/components/base/modal/modal";
+import { Pagination } from "@/components/base/pagination/pagination";
+import { SearchField } from "@/components/base/search-field/search-field";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { Switch } from "@/components/base/switch/switch";
-import { Textarea } from "@/components/base/textarea/textarea";
 import { toast } from "@/components/base/toast/toast";
-import type {
-  AdminBatchRecord,
-  AdminParticipantRow,
-} from "@/components/admin/types";
+import { Tooltip, TooltipTrigger } from "@/components/base/tooltip/tooltip";
+import { BatchCreateModal } from "@/components/admin/batch-create-modal";
 import {
-  GROUP_CHIP_COLORS,
-  GROUP_SHORT_NAMES,
-} from "@/components/study/types";
-import type { StudyGroup } from "@/domain/scales";
+  canDeleteParticipant,
+  getParticipantRecordCount,
+  type AdminBatchRecord,
+  type AdminParticipantRow,
+  type BatchDeleteParticipantsResponse,
+  type BatchStatusParticipantsResponse,
+} from "@/components/admin/types";
+import { GroupBadge } from "@/components/study/group-badge";
 
-interface ParticipantsManagerTabProps {
+const PAGE_SIZE = 20;
+type StateFilter = "ALL" | "DELETABLE" | "HAS_RECORDS" | "ACTIVE" | "INACTIVE";
+
+export interface ParticipantsManagerTabProps {
   batches: AdminBatchRecord[];
   participants: AdminParticipantRow[];
   onRefresh: () => Promise<void>;
   onReleaseSession: (participantId: string, code: string) => Promise<void>;
+  onViewDetail: (participantId: string) => void;
+  onDeleteParticipant: (participantId: string, code: string) => Promise<boolean>;
 }
 
 export function ParticipantsManagerTab({
@@ -40,123 +55,117 @@ export function ParticipantsManagerTab({
   participants,
   onRefresh,
   onReleaseSession,
+  onViewDetail,
+  onDeleteParticipant,
 }: ParticipantsManagerTabProps) {
-  const defaultBatchId =
-    batches.find((b) => b.isDefault)?.id ?? batches[0]?.id ?? "";
-
-  const [mode, setMode] = useState<"range" | "lines">("range");
-  const [batchId, setBatchId] = useState<string>(defaultBatchId);
-  const [group, setGroup] = useState<StudyGroup>("G1");
-
-  // Range mode inputs
-  const [prefix, setPrefix] = useState("G1-");
-  const [startNum, setStartNum] = useState("1");
-  const [endNum, setEndNum] = useState("33");
-  const [padLength, setPadLength] = useState("3");
-
-  // Lines mode input
-  const [linesText, setLinesText] = useState("");
-  const [notes, setNotes] = useState("");
-  const [creating, setCreating] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [batchFilter, setBatchFilter] = useState("ALL");
+  const [groupFilter, setGroupFilter] = useState("ALL");
+  const [stateFilter, setStateFilter] = useState<StateFilter>("ALL");
+  const [pageState, setPageState] = useState({ filterKey: "", page: 1 });
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [createOpen, setCreateOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [bulkStatusBusy, setBulkStatusBusy] = useState(false);
+  const [singleDeleteTarget, setSingleDeleteTarget] =
+    useState<AdminParticipantRow | null>(null);
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
+  const [batchDisableOpen, setBatchDisableOpen] = useState(false);
+  const [notesTarget, setNotesTarget] = useState<AdminParticipantRow | null>(null);
+  const [notesDraft, setNotesDraft] = useState("");
+  const [savingNotes, setSavingNotes] = useState(false);
 
-  const effectiveBatchId = batchId || defaultBatchId;
+  const existingCodes = useMemo(
+    () => new Set(participants.map((p) => p.code.toUpperCase())),
+    [participants],
+  );
+  const filteredParticipants = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return participants.filter((row) => {
+      if (batchFilter !== "ALL" && row.batchId !== batchFilter) return false;
+      if (groupFilter !== "ALL" && row.group !== groupFilter) return false;
+      if (q && !row.code.toLowerCase().includes(q) && !(row.notes ?? "").toLowerCase().includes(q)) {
+        return false;
+      }
+      const deletable = canDeleteParticipant(row);
+      if (stateFilter === "DELETABLE" && !deletable) return false;
+      if (stateFilter === "HAS_RECORDS" && deletable) return false;
+      if (stateFilter === "ACTIVE" && !row.isActive) return false;
+      if (stateFilter === "INACTIVE" && row.isActive) return false;
+      return true;
+    });
+  }, [participants, batchFilter, groupFilter, searchQuery, stateFilter]);
 
-  const previewCodes = useMemo(() => {
-    if (mode === "lines") {
-      return linesText
-        .split(/[\n,，;；\s]+/)
-        .map((s) => s.trim().toUpperCase())
-        .filter(Boolean);
-    }
-    const start = Number(startNum);
-    const end = Number(endNum);
-    const pad = Math.min(6, Math.max(1, Number(padLength) || 3));
-    if (
-      !Number.isInteger(start) ||
-      !Number.isInteger(end) ||
-      start < 0 ||
-      end < start ||
-      end - start > 500
-    ) {
-      return [];
-    }
-    const result: string[] = [];
-    for (let i = start; i <= end; i += 1) {
-      result.push(
-        `${prefix.trim().toUpperCase()}${String(i).padStart(pad, "0")}`,
-      );
-    }
-    return result;
-  }, [mode, linesText, prefix, startNum, endNum, padLength]);
+  const filteredParticipantMap = useMemo(
+    () => new Map(filteredParticipants.map((p) => [p.id, p])),
+    [filteredParticipants],
+  );
+  const activeSelectedIds = useMemo(() => {
+    const next = new Set<string>();
+    for (const id of selectedIds) if (filteredParticipantMap.has(id)) next.add(id);
+    return next;
+  }, [selectedIds, filteredParticipantMap]);
 
-  const handleGroupChange = (nextGroup: StudyGroup) => {
-    setGroup(nextGroup);
-    if (prefix === "G1-" || prefix === "G2-" || prefix === "G3-") {
-      setPrefix(`${nextGroup}-`);
-    }
+  const deletableInFiltered = useMemo(
+    () => filteredParticipants.filter(canDeleteParticipant),
+    [filteredParticipants],
+  );
+
+  const filterKey = `${batchFilter}|${groupFilter}|${searchQuery}|${stateFilter}`;
+  const totalPages = Math.max(1, Math.ceil(filteredParticipants.length / PAGE_SIZE));
+  const currentPage = Math.min(
+    pageState.filterKey === filterKey ? pageState.page : 1,
+    totalPages,
+  );
+  const pageRows = useMemo(
+    () => filteredParticipants.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [filteredParticipants, currentPage],
+  );
+
+  const pageSelectedCount = pageRows.filter((r) => activeSelectedIds.has(r.id)).length;
+  const allPageSelected = pageRows.length > 0 && pageSelectedCount === pageRows.length;
+  const somePageSelected = pageSelectedCount > 0 && pageSelectedCount < pageRows.length;
+
+  const selectedRows = useMemo(
+    () => [...activeSelectedIds].map((id) => filteredParticipantMap.get(id)).filter((r): r is AdminParticipantRow => Boolean(r)),
+    [activeSelectedIds, filteredParticipantMap],
+  );
+  const selectedDeletable = useMemo(
+    () => selectedRows.filter(canDeleteParticipant),
+    [selectedRows],
+  );
+  const selectedProtectedCount = selectedRows.length - selectedDeletable.length;
+  const selectedOnlineCount = useMemo(
+    () => selectedRows.filter((r) => r.hasActiveSession).length,
+    [selectedRows],
+  );
+  const selectedSampleCodes = useMemo(() => {
+    const codes = selectedRows.slice(0, 4).map((r) => r.code).join("、");
+    return selectedRows.length > 4 ? `${codes} 等 ${selectedRows.length} 个` : codes;
+  }, [selectedRows]);
+  const deletableSampleCodes = useMemo(() => {
+    const codes = selectedDeletable.slice(0, 4).map((r) => r.code).join("、");
+    return selectedDeletable.length > 4 ? `${codes} 等 ${selectedDeletable.length} 个` : codes;
+  }, [selectedDeletable]);
+
+  const toggleRowSelection = (id: string, checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   };
 
-  const handleCreateBatch = async () => {
-    if (!effectiveBatchId) {
-      toast.error("请先选择批次");
-      return;
-    }
-    if (previewCodes.length === 0) {
-      toast.error("没有可生成的有效编号", {
-        description: "请检查区间参数或粘贴内容（单次最多 500 个）。",
-      });
-      return;
-    }
-
-    setCreating(true);
-    try {
-      const items = previewCodes.map((code) => ({
-        code,
-        group,
-        ...(notes.trim() ? { notes: notes.trim() } : {}),
-      }));
-
-      const res = await fetch("/api/admin/participants", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        cache: "no-store",
-        body: JSON.stringify({
-          batchId: effectiveBatchId,
-          items,
-        }),
-      });
-
-      const payload = (await res.json().catch(() => ({}))) as {
-        createdCount?: number;
-        skippedCodes?: string[];
-        error?: string;
-      };
-
-      if (!res.ok) {
-        toast.error("批量创建编号失败", {
-          description: payload.error || "请检查输入后重试。",
-        });
-        return;
+  const togglePageSelection = (checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const row of pageRows) {
+        if (checked) next.add(row.id);
+        else next.delete(row.id);
       }
-
-      const skipped = payload.skippedCodes ?? [];
-      toast.success(`成功创建 ${payload.createdCount ?? 0} 个被试编号`, {
-        description:
-          skipped.length > 0
-            ? `已自动跳过重复编号 ${skipped.length} 个（${skipped.slice(0, 5).join("、")}${skipped.length > 5 ? "…" : ""}）。`
-            : "新编号已立即生效。",
-      });
-
-      if (mode === "lines") {
-        setLinesText("");
-      }
-      await onRefresh();
-    } catch {
-      toast.error("网络异常，创建失败");
-    } finally {
-      setCreating(false);
-    }
+      return next;
+    });
   };
 
   const handleToggleActive = async (row: AdminParticipantRow, next: boolean) => {
@@ -170,9 +179,7 @@ export function ParticipantsManagerTab({
       });
       const payload = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        toast.error("更新状态失败", {
-          description: payload.error || "请稍后重试。",
-        });
+        toast.error("更新状态失败", { description: payload.error || "请稍后重试。" });
         return;
       }
       toast.success(next ? `已启用 ${row.code}` : `已停用 ${row.code}`);
@@ -184,273 +191,374 @@ export function ParticipantsManagerTab({
     }
   };
 
+  const handleBatchStatus = async (isActive: boolean) => {
+    const ids = [...activeSelectedIds];
+    if (ids.length === 0) return;
+    setBulkStatusBusy(true);
+    try {
+      const res = await fetch("/api/admin/participants/batch-status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ ids, isActive }),
+      });
+      const payload = (await res.json().catch(() => ({}))) as Partial<BatchStatusParticipantsResponse> & { error?: string };
+      if (!res.ok) {
+        toast.error(isActive ? "批量启用失败" : "批量停用失败", { description: payload.error || "请稍后重试。" });
+        return;
+      }
+      toast.success(
+        isActive
+          ? `已批量启用 ${payload.updatedCount ?? ids.length} 个编号`
+          : `已批量停用 ${payload.updatedCount ?? ids.length} 个编号`,
+      );
+      setSelectedIds(new Set());
+      await onRefresh();
+    } catch {
+      toast.error("网络异常，批量操作失败");
+    } finally {
+      setBulkStatusBusy(false);
+    }
+  };
+
+  const handleConfirmBatchDelete = async () => {
+    const ids = selectedDeletable.map((r) => r.id);
+    if (ids.length === 0) return;
+    const res = await fetch("/api/admin/participants/batch-delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({ ids }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Partial<BatchDeleteParticipantsResponse> & { error?: string };
+    if (!res.ok) {
+      toast.error("批量删除失败", { description: payload.error || "请稍后重试。" });
+      throw new Error(payload.error || "batch delete failed");
+    }
+    const blockedCount = payload.blocked?.length ?? 0;
+    toast.success(`已删除 ${payload.deletedCount ?? 0} 个未使用编号`, {
+      description: blockedCount > 0 ? `另有 ${blockedCount} 个已有施测记录的编号自动受保护未删除。` : undefined,
+    });
+    setSelectedIds(new Set());
+    await onRefresh();
+  };
+
+  const handleSaveNotes = async (close: () => void) => {
+    if (!notesTarget) return;
+    setSavingNotes(true);
+    try {
+      const res = await fetch(`/api/admin/participants/${notesTarget.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ notes: notesDraft.trim() }),
+      });
+      const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        toast.error("更新备注失败", { description: payload.error || "请稍后重试。" });
+        return;
+      }
+      toast.success(`已更新 ${notesTarget.code} 的备注`);
+      await onRefresh();
+      close();
+    } catch {
+      toast.error("网络异常，保存备注失败");
+    } finally {
+      setSavingNotes(false);
+    }
+  };
+
+  const startIndex = filteredParticipants.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+  const endIndex = Math.min(currentPage * PAGE_SIZE, filteredParticipants.length);
+
   return (
-    <div className="space-y-6">
-      {/* Batch Create Card */}
-      <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-brand-szu-border bg-brand-szu-surface text-brand-szu">
-              <RiUserAddLine className="size-5" aria-hidden />
-            </span>
-            <div>
-              <h2 className="text-title-3-semibold text-text-primary">
-                批量开通编号
-              </h2>
-              <p className="text-body-2-regular text-text-secondary">
-                重复编号自动跳过，单次最多生成 500 个。
-              </p>
-            </div>
-          </div>
-
-          <SegmentedControl
-            aria-label="创建方式"
-            selectedKeys={new Set([mode])}
-            onSelectionChange={(keys) => {
-              const selected = [...keys][0];
-              if (selected === "range" || selected === "lines") {
-                setMode(selected);
-              }
-            }}
-          >
-            <SegmentedControlItem id="range">区间生成</SegmentedControlItem>
-            <SegmentedControlItem id="lines">逐行粘贴</SegmentedControlItem>
-          </SegmentedControl>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Select
-            label="所属批次"
-            size="sm"
-            selectedKey={effectiveBatchId}
-            onSelectionChange={(key) => setBatchId(String(key))}
-          >
-            {batches.map((b) => (
-              <SelectItem key={b.id} id={b.id} textValue={b.name}>
-                {b.name}（{b.code}）
-              </SelectItem>
-            ))}
-          </Select>
-
-          <Select
-            label="分配组别"
-            size="sm"
-            selectedKey={group}
-            onSelectionChange={(key) => handleGroupChange(key as StudyGroup)}
-          >
-            <SelectItem id="G1" textValue="组 1（TherAIssist）">
-              组 1（TherAIssist）
-            </SelectItem>
-            <SelectItem id="G2" textValue="组 2（倾心平台）">
-              组 2（倾心平台）
-            </SelectItem>
-            <SelectItem id="G3" textValue="组 3（安静休息）">
-              组 3（安静休息）
-            </SelectItem>
-          </Select>
-
-          <Input
-            label="备注（可选）"
-            placeholder="例如：第一批招募"
-            value={notes}
-            onChange={setNotes}
-            size="small"
-          />
-        </div>
-
-        {mode === "range" ? (
-          <div className="mt-4 grid gap-4 sm:grid-cols-4">
-            <Input
-              label="编号前缀"
-              value={prefix}
-              onChange={setPrefix}
-              placeholder="G1-"
-              size="small"
-            />
-            <Input
-              label="起始序号"
-              value={startNum}
-              onChange={setStartNum}
-              inputMode="numeric"
-              size="small"
-            />
-            <Input
-              label="结束序号"
-              value={endNum}
-              onChange={setEndNum}
-              inputMode="numeric"
-              size="small"
-            />
-            <Input
-              label="补零位数"
-              value={padLength}
-              onChange={setPadLength}
-              inputMode="numeric"
-              placeholder="3"
-              size="small"
-            />
-          </div>
-        ) : (
-          <div className="mt-4">
-            <Textarea
-              label="编号列表（支持换行、逗号或空格分隔）"
-              placeholder={"G1-P01\nG1-P02\nG1-P03"}
-              value={linesText}
-              onChange={setLinesText}
-              rows={4}
-            />
-          </div>
-        )}
-
-        {/* Preview Pill Bar */}
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-separator-border bg-background-secondary-default px-4 py-3.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Chip variant="subtle" color="blue" className="tabular-nums">
-              共 {previewCodes.length} 个
-            </Chip>
-            {previewCodes.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {previewCodes.slice(0, 5).map((code) => (
-                  <span
-                    key={code}
-                    className="rounded-lg border border-separator-border bg-background-primary-default px-2 py-0.5 text-caption-1-medium text-text-primary tabular-nums"
-                  >
-                    {code}
-                  </span>
-                ))}
-                {previewCodes.length > 5 ? (
-                  <span className="text-caption-1-medium text-text-secondary tabular-nums">
-                    … {previewCodes[previewCodes.length - 1]}
-                  </span>
-                ) : null}
-              </div>
-            ) : (
-              <span className="text-caption-1-regular text-text-tertiary">
-                请完善区间参数或粘贴至少一个编号
+    <>
+      <section className="overflow-hidden rounded-2xl border border-separator-border bg-background-primary-default shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-separator-border px-5 py-4">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2.5">
+              <h2 className="text-title-3-semibold text-text-primary">被试编号管理</h2>
+              <span className="inline-flex items-center rounded-full border border-separator-border bg-background-secondary-default px-2.5 py-0.5 text-caption-1-medium text-text-secondary tabular-nums">
+                {participants.length}
               </span>
-            )}
+            </div>
+            <p className="text-body-2-medium text-text-secondary">
+              支持批量开通、启停登录权限与删除未使用编号；已有施测数据的编号自动保护。
+            </p>
           </div>
-
-          <Button
-            variant="primary"
-            leadingIcon={creating ? undefined : RiAddLine}
-            disabled={creating || previewCodes.length === 0}
-            onClick={() => void handleCreateBatch()}
-            className="rounded-xl"
-          >
-            {creating ? "正在创建…" : "批量创建编号"}
+          <Button variant="primary" size="medium" leadingIcon={RiAddLine} onClick={() => setCreateOpen(true)}>
+            批量开通编号
           </Button>
         </div>
-      </section>
 
-      {/* Participant Access Control List */}
-      <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-title-3-semibold text-text-primary">
-              已开通编号
-            </h2>
-            <Chip variant="caption" color="soft" className="tabular-nums">
-              {participants.length}
-            </Chip>
-          </div>
-          <span className="text-caption-1-regular text-text-secondary">
-            停用仅禁止登录，历史数据完整保留
-          </span>
+        <div className="flex flex-wrap items-center gap-2.5 border-b border-separator-border bg-background-secondary-default/45 px-5 py-3">
+          <SearchField
+            aria-label="搜索编号或备注"
+            size="small"
+            shape="rounded"
+            placeholder="搜索编号或备注…"
+            clearLabel="清空搜索"
+            value={searchQuery}
+            onChange={setSearchQuery}
+            className="min-w-[200px] flex-1"
+          />
+          <Select aria-label="按批次筛选" size="sm" selectedKey={batchFilter} onSelectionChange={(key) => setBatchFilter(String(key))} className="w-full sm:w-44">
+            <SelectItem id="ALL" textValue="全部批次">全部批次</SelectItem>
+            {batches.map((b) => (
+              <SelectItem key={b.id} id={b.id} textValue={b.name}>{b.name}（{b.code}）</SelectItem>
+            ))}
+          </Select>
+          <Select aria-label="按组别筛选" size="sm" selectedKey={groupFilter} onSelectionChange={(key) => setGroupFilter(String(key))} className="w-full sm:w-40">
+            <SelectItem id="ALL" textValue="全部组别">全部组别</SelectItem>
+            <SelectItem id="G1" textValue="组 1 · TherAIssist">组 1 · TherAIssist</SelectItem>
+            <SelectItem id="G2" textValue="组 2 · 倾心平台">组 2 · 倾心平台</SelectItem>
+            <SelectItem id="G3" textValue="组 3 · 安静休息">组 3 · 安静休息</SelectItem>
+          </Select>
+          <Select aria-label="按状态筛选" size="sm" selectedKey={stateFilter} onSelectionChange={(key) => setStateFilter(key as StateFilter)} className="w-full sm:w-44">
+            <SelectItem id="ALL" textValue="全部状态">全部状态</SelectItem>
+            <SelectItem id="DELETABLE" textValue="未使用（可删除）">未使用（可删除）</SelectItem>
+            <SelectItem id="HAS_RECORDS" textValue="已有施测数据">已有施测数据</SelectItem>
+            <SelectItem id="ACTIVE" textValue="已启用">已启用</SelectItem>
+            <SelectItem id="INACTIVE" textValue="已停用">已停用</SelectItem>
+          </Select>
+          {deletableInFiltered.length > 0 ? (
+            <Button variant="secondary" size="medium" onClick={() => setSelectedIds(new Set(deletableInFiltered.map((r) => r.id)))}>
+              选中可删 ({deletableInFiltered.length})
+            </Button>
+          ) : null}
         </div>
 
-        <div className="overflow-x-auto rounded-2xl border border-separator-border">
+        {activeSelectedIds.size > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-separator-border bg-accent-surface px-5 py-2.5">
+            <div className="flex flex-wrap items-center gap-2 text-body-2-medium text-text-primary tabular-nums">
+              <span>已选择 {activeSelectedIds.size} 个编号</span>
+              {selectedProtectedCount > 0 ? (
+                <span className="text-caption-1-regular text-text-secondary">
+                  · 其中 {selectedDeletable.length} 个可删除，{selectedProtectedCount} 个受保护
+                </span>
+              ) : null}
+              <Button variant="ghost" size="xs" onClick={() => setSelectedIds(new Set())}>取消选择</Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="secondary" size="small" disabled={bulkStatusBusy} onClick={() => void handleBatchStatus(true)}>批量启用</Button>
+              <Button variant="secondary" size="small" disabled={bulkStatusBusy} onClick={() => setBatchDisableOpen(true)}>批量停用</Button>
+              <Button variant="danger" size="small" leadingIcon={RiDeleteBin6Line} disabled={bulkStatusBusy || selectedDeletable.length === 0} onClick={() => setBatchDeleteOpen(true)}>
+                批量删除 ({selectedDeletable.length})
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="overflow-x-auto">
           <table className="bui-table">
             <thead>
               <tr>
+                <th className="w-11">
+                  <Checkbox size="sm" aria-label="选择当前页全部编号" isSelected={allPageSelected} isIndeterminate={somePageSelected} isDisabled={pageRows.length === 0} onChange={togglePageSelection} />
+                </th>
                 <th>被试编号</th>
                 <th>组别</th>
                 <th>批次</th>
-                <th>启用状态</th>
-                <th>并发会话</th>
+                <th>登录状态</th>
+                <th>在线会话</th>
                 <th>备注</th>
                 <th className="text-end">操作</th>
               </tr>
             </thead>
             <tbody>
-              {participants.length === 0 ? (
+              {pageRows.length === 0 ? (
                 <tr>
-                  <td
-                    colSpan={7}
-                    className="py-10 text-center text-body-regular text-text-secondary"
-                  >
+                  <td colSpan={8} className="py-12 text-center text-body-regular text-text-secondary">
                     当前筛选条件下暂无被试编号。
                   </td>
                 </tr>
               ) : (
-                participants.map((row) => (
-                  <tr key={row.id}>
-                    <td className="text-body-semibold text-text-primary tabular-nums">
-                      {row.code}
-                    </td>
-                    <td>
-                      <Chip
-                        variant="caption"
-                        color={GROUP_CHIP_COLORS[row.group]}
-                      >
-                        {GROUP_SHORT_NAMES[row.group]}
-                      </Chip>
-                    </td>
-                    <td className="text-body-2-regular text-text-secondary">
-                      {row.batchName}
-                    </td>
-                    <td>
-                      <Switch
-                        size="sm"
-                        isSelected={row.isActive}
-                        isDisabled={busyId === row.id}
-                        onChange={(next) => void handleToggleActive(row, next)}
-                      >
-                        <span className="text-caption-1-medium text-text-secondary">
-                          {row.isActive ? "启用" : "停用"}
-                        </span>
-                      </Switch>
-                    </td>
-                    <td>
-                      {row.hasActiveSession ? (
-                        <Chip variant="caption" color="lime" className="gap-1">
-                          <RiCheckLine className="size-3" aria-hidden />
-                          在线
-                        </Chip>
-                      ) : (
-                        <span className="text-caption-1-regular text-text-tertiary">
-                          空闲
-                        </span>
-                      )}
-                    </td>
-                    <td className="text-caption-1-regular text-text-secondary">
-                      {row.notes || "—"}
-                    </td>
-                    <td className="text-end">
-                      {row.hasActiveSession ? (
-                        <Button
-                          variant="secondary"
-                          size="xs"
-                          leadingIcon={RiLogoutCircleRLine}
-                          onClick={() =>
-                            void onReleaseSession(row.id, row.code)
-                          }
-                        >
-                          释放会话
-                        </Button>
-                      ) : (
-                        <span className="text-caption-1-regular text-text-tertiary">
-                          —
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))
+                pageRows.map((row) => {
+                  const deletable = canDeleteParticipant(row);
+                  const recordCount = getParticipantRecordCount(row);
+                  return (
+                    <tr key={row.id} className="group/row transition-colors hover:bg-background-secondary-default/40">
+                      <td className="w-11">
+                        <Checkbox size="sm" aria-label={`选择编号 ${row.code}`} isSelected={activeSelectedIds.has(row.id)} onChange={(checked) => toggleRowSelection(row.id, checked)} />
+                      </td>
+                      <td>
+                        <div className="flex flex-col items-start gap-0.5">
+                          <span className="text-body-medium font-semibold text-text-primary tabular-nums">{row.code}</span>
+                          <span className="text-caption-1-regular text-text-tertiary tabular-nums">
+                            {deletable ? "未使用" : `${recordCount} 条记录`}
+                          </span>
+                        </div>
+                      </td>
+                      <td><GroupBadge group={row.group} size="sm" /></td>
+                      <td className="text-body-2-medium text-text-secondary">{row.batchName}</td>
+                      <td>
+                        <Switch size="sm" isSelected={row.isActive} isDisabled={busyId === row.id} onChange={(next) => void handleToggleActive(row, next)}>
+                          <span className="text-caption-1-medium text-text-secondary">{row.isActive ? "启用" : "停用"}</span>
+                        </Switch>
+                      </td>
+                      <td>
+                        {row.hasActiveSession ? (
+                          <span className="inline-flex items-center gap-1.5 text-caption-1-medium text-text-primary whitespace-nowrap">
+                            <StatusDot color="green" />在线
+                          </span>
+                        ) : (
+                          <span className="text-caption-1-regular text-text-tertiary">空闲</span>
+                        )}
+                      </td>
+                      <td>
+                        <div className="flex items-center gap-1.5">
+                          <span className="max-w-[180px] truncate text-caption-1-regular text-text-secondary">{row.notes || "—"}</span>
+                          <TooltipTrigger>
+                            <Focusable>
+                              <IconButton
+                                variant="ghost"
+                                size="small"
+                                icon={RiEditLine}
+                                aria-label={`编辑 ${row.code} 的备注`}
+                                onClick={() => { setNotesTarget(row); setNotesDraft(row.notes ?? ""); }}
+                                className="transition-opacity focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/row:opacity-100"
+                              />
+                            </Focusable>
+                            <Tooltip>编辑备注</Tooltip>
+                          </TooltipTrigger>
+                        </div>
+                      </td>
+                      <td className="text-end">
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <TooltipTrigger>
+                            <Focusable>
+                              <IconButton variant="ghost" size="small" icon={RiEyeLine} aria-label={`查看 ${row.code} 详情`} onClick={() => onViewDetail(row.id)} />
+                            </Focusable>
+                            <Tooltip>查看详情</Tooltip>
+                          </TooltipTrigger>
+                          {row.hasActiveSession ? (
+                            <TooltipTrigger>
+                              <Focusable>
+                                <IconButton variant="ghost" size="small" icon={RiLogoutCircleRLine} aria-label={`释放 ${row.code} 的活跃会话`} onClick={() => void onReleaseSession(row.id, row.code)} />
+                              </Focusable>
+                              <Tooltip>释放活跃会话</Tooltip>
+                            </TooltipTrigger>
+                          ) : null}
+                          {deletable ? (
+                            <TooltipTrigger>
+                              <Focusable>
+                                <IconButton variant="danger-ghost" size="small" icon={RiDeleteBin6Line} aria-label={`删除编号 ${row.code}`} onClick={() => setSingleDeleteTarget(row)} />
+                              </Focusable>
+                              <Tooltip>删除未使用编号</Tooltip>
+                            </TooltipTrigger>
+                          ) : (
+                            <TooltipTrigger>
+                              <Focusable>
+                                <span
+                                  role="button"
+                                  tabIndex={0}
+                                  aria-disabled="true"
+                                  aria-label={`编号 ${row.code} 已有施测数据，不可删除`}
+                                  className="inline-flex rounded-2lg outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                                >
+                                  <IconButton
+                                    variant="ghost"
+                                    size="small"
+                                    icon={RiDeleteBin6Line}
+                                    disabled
+                                    aria-label="已有数据不可删除"
+                                    className="pointer-events-none"
+                                  />
+                                </span>
+                              </Focusable>
+                              <Tooltip>已有施测或干预记录，为保证研究数据完整不可删除，请改用停用</Tooltip>
+                            </TooltipTrigger>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
+
+        {filteredParticipants.length > PAGE_SIZE ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-separator-border px-5 py-3">
+            <span className="text-caption-1-regular text-text-secondary tabular-nums">
+              第 {startIndex}–{endIndex} 条，共 {filteredParticipants.length} 条
+            </span>
+            <div className="w-full sm:w-auto sm:min-w-[340px]">
+              <Pagination page={currentPage} totalPages={totalPages} onChange={(nextPage) => setPageState({ filterKey, page: nextPage })} previousLabel="上一页" nextLabel="下一页" aria-label="编号管理分页导航" />
+            </div>
+          </div>
+        ) : null}
       </section>
-    </div>
+
+      <BatchCreateModal isOpen={createOpen} onOpenChange={setCreateOpen} batches={batches} existingCodes={existingCodes} onCreated={onRefresh} />
+
+      <Modal size="sm" isOpen={Boolean(notesTarget)} onOpenChange={(open) => { if (!open) setNotesTarget(null); }}>
+        {({ close }) => (
+          <>
+            <ModalHeader title={`编辑备注 · ${notesTarget?.code ?? ""}`} description="备注仅主试管理端可见，不影响被试登录与施测流程。" closeLabel="关闭弹窗" />
+            <ModalBody className="py-2">
+              <Input label="备注内容" size="small" placeholder="输入备注，留空表示清除" value={notesDraft} onChange={setNotesDraft} autoFocus />
+            </ModalBody>
+            <ModalFooter>
+              <Button variant="secondary" disabled={savingNotes} onClick={close}>取消</Button>
+              <Button variant="primary" disabled={savingNotes} onClick={() => void handleSaveNotes(close)}>{savingNotes ? "保存中…" : "保存备注"}</Button>
+            </ModalFooter>
+          </>
+        )}
+      </Modal>
+
+      <AlertDialog
+        isOpen={Boolean(singleDeleteTarget)}
+        onOpenChange={(open) => { if (!open) setSingleDeleteTarget(null); }}
+        variant="danger"
+        title={`删除未使用编号「${singleDeleteTarget?.code ?? ""}」？`}
+        description="该编号尚无任何施测或干预记录，删除后将从系统中彻底移除，此操作不可撤销。"
+        cancelLabel="取消"
+        confirmLabel="确认删除"
+        pendingLabel="删除中…"
+        onConfirm={async () => {
+          if (!singleDeleteTarget) return;
+          const ok = await onDeleteParticipant(singleDeleteTarget.id, singleDeleteTarget.code);
+          if (!ok) throw new Error("delete failed");
+          setSelectedIds((prev) => { const next = new Set(prev); next.delete(singleDeleteTarget.id); return next; });
+          setSingleDeleteTarget(null);
+        }}
+      />
+
+      <AlertDialog
+        isOpen={batchDisableOpen}
+        onOpenChange={setBatchDisableOpen}
+        variant="default"
+        title={`批量停用 ${activeSelectedIds.size} 个编号？`}
+        description={
+          selectedOnlineCount > 0
+            ? `将停用 ${selectedSampleCodes}（历史数据完整保留）。其中 ${selectedOnlineCount} 个编号当前处于在线会话，停用后会立即释放其登录会话。`
+            : `将停用 ${selectedSampleCodes}，停用后仅禁止登录，历史数据完整保留。`
+        }
+        cancelLabel="取消"
+        confirmLabel={`确认停用 (${activeSelectedIds.size})`}
+        pendingLabel="处理中…"
+        isConfirmDisabled={activeSelectedIds.size === 0}
+        onConfirm={() => handleBatchStatus(false)}
+      />
+
+      <AlertDialog
+        isOpen={batchDeleteOpen}
+        onOpenChange={setBatchDeleteOpen}
+        variant="danger"
+        title={`批量删除 ${selectedDeletable.length} 个未使用编号？`}
+        description={
+          selectedProtectedCount > 0
+            ? `将彻底移除 ${deletableSampleCodes}（尚无数据），其余 ${selectedProtectedCount} 个已有施测记录的编号将自动跳过并受保护。此操作不可撤销。`
+            : `将彻底移除 ${deletableSampleCodes}，此操作不可撤销。`
+        }
+        cancelLabel="取消"
+        confirmLabel={`确认删除 (${selectedDeletable.length})`}
+        pendingLabel="删除中…"
+        isConfirmDisabled={selectedDeletable.length === 0}
+        onConfirm={handleConfirmBatchDelete}
+      />
+    </>
   );
 }

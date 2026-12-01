@@ -7,6 +7,27 @@ import {
 import type { QuestionnaireStepType } from "./state-machine";
 import type { ExportInterventionRecord, ExportSubmissionRecord } from "./export-types";
 
+export function groupByParticipantId<T extends { participantId: string }>(records: readonly T[]): Map<string, T[]> {
+  const grouped = new Map<string, T[]>();
+  for (const record of records) {
+    let list = grouped.get(record.participantId);
+    if (!list) {
+      list = [];
+      grouped.set(record.participantId, list);
+    }
+    list.push(record);
+  }
+  return grouped;
+}
+
+export function countVoided(records: readonly { isVoided: boolean }[]): number {
+  let count = 0;
+  for (const record of records) {
+    if (record.isVoided) count++;
+  }
+  return count;
+}
+
 export function isLongStep(stepType: QuestionnaireStepType): boolean {
   return (
     stepType === "BASELINE" ||

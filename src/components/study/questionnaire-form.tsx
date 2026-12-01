@@ -11,6 +11,7 @@ import {
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   RiArrowLeftLine,
+  RiCheckboxCircleFill,
   RiErrorWarningFill,
   RiFocus3Line,
   RiLock2Line,
@@ -256,18 +257,29 @@ export function QuestionnaireForm({
     }
   }, [draftKey, likertAnswers, vasRawInputs]);
 
-  const { answeredCount, firstUnansweredId } = useMemo(() => {
+  const { answeredCount, firstUnansweredId, sectionStats } = useMemo(() => {
     if (!definition) {
-      return { answeredCount: 0, firstUnansweredId: null as string | null };
+      return {
+        answeredCount: 0,
+        firstUnansweredId: null as string | null,
+        sectionStats: [] as Array<{
+          id: string;
+          answered: number;
+          total: number;
+        }>,
+      };
     }
     let count = 0;
     let firstMissing: string | null = null;
+    const stats: Array<{ id: string; answered: number; total: number }> = [];
 
     for (const sec of definition.sections) {
+      let secAnswered = 0;
       if (sec.type === "likert") {
         for (const item of sec.items) {
           if (likertAnswers[item.id] !== undefined) {
             count += 1;
+            secAnswered += 1;
           } else if (firstMissing === null) {
             firstMissing = item.id;
           }
@@ -277,13 +289,23 @@ export function QuestionnaireForm({
           const raw = vasRawInputs[item.id] ?? "";
           if (raw.trim() !== "" && parseVasIntegerInput(raw).ok) {
             count += 1;
+            secAnswered += 1;
           } else if (firstMissing === null) {
             firstMissing = item.id;
           }
         }
       }
+      stats.push({
+        id: sec.id,
+        answered: secAnswered,
+        total: sec.items.length,
+      });
     }
-    return { answeredCount: count, firstUnansweredId: firstMissing };
+    return {
+      answeredCount: count,
+      firstUnansweredId: firstMissing,
+      sectionStats: stats,
+    };
   }, [definition, likertAnswers, vasRawInputs]);
 
   const totalItems = definition?.totalItems ?? 0;
@@ -491,17 +513,21 @@ export function QuestionnaireForm({
 
   if (loading) {
     return (
-      <StudyShell participant={participant} backHref="/progress">
-        <div className="space-y-6">
-          <div className="rounded-3xl border border-separator-border bg-background-primary-default p-7">
+      <StudyShell
+        participant={participant}
+        backHref="/progress"
+        maxWidthClassName="max-w-6xl"
+      >
+        <div className="space-y-5">
+          <div className="rounded-2xl border border-separator-border bg-background-primary-default p-7">
             <Skeleton className="h-8 w-64" />
             <SkeletonText lines={2} className="mt-4" />
           </div>
-          <div className="rounded-3xl border border-separator-border bg-background-primary-default p-7">
+          <div className="rounded-2xl border border-separator-border bg-background-primary-default p-7">
             <Skeleton className="h-6 w-48" />
             <div className="mt-5 space-y-4">
-              <Skeleton className="h-28 w-full rounded-2xl" />
-              <Skeleton className="h-28 w-full rounded-2xl" />
+              <Skeleton className="h-28 w-full rounded-xl" />
+              <Skeleton className="h-28 w-full rounded-xl" />
             </div>
           </div>
         </div>
@@ -511,9 +537,13 @@ export function QuestionnaireForm({
 
   if (blockedError || !definition) {
     return (
-      <StudyShell participant={participant} backHref="/progress">
-        <div className="mx-auto max-w-xl rounded-3xl border border-separator-border bg-background-primary-default p-8 text-center shadow-xs sm:p-10">
-          <span className="mx-auto mb-5 flex size-14 items-center justify-center rounded-full bg-notification-error-background text-notification-error-foreground">
+      <StudyShell
+        participant={participant}
+        backHref="/progress"
+        maxWidthClassName="max-w-6xl"
+      >
+        <div className="mx-auto max-w-xl rounded-2xl border border-separator-border bg-background-primary-default p-8 text-center shadow-xs sm:p-10">
+          <span className="mx-auto mb-5 flex size-14 items-center justify-center rounded-full bg-status-rose-background text-status-rose-text">
             {blockedError?.status === 403 ? (
               <RiLock2Line className="size-7" aria-hidden />
             ) : (
@@ -533,7 +563,7 @@ export function QuestionnaireForm({
               variant="primary"
               leadingIcon={RiArrowLeftLine}
               onClick={() => router.push("/progress")}
-              className="h-11 rounded-2xl px-6"
+              className="h-10 rounded-xl px-5"
             >
               返回进度页
             </Button>
@@ -544,55 +574,89 @@ export function QuestionnaireForm({
   }
 
   return (
-    <StudyShell participant={participant} backHref="/progress">
+    <StudyShell
+      participant={participant}
+      backHref="/progress"
+      maxWidthClassName="max-w-6xl"
+    >
       <div className="space-y-6">
         {/* Questionnaire Header */}
-        <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
-          <h1 className="text-title-1-semibold text-text-primary">
-            {stepLabel}
-          </h1>
-          <p className="mt-2 text-body-regular text-text-secondary">
-            请按真实感受逐题作答，答案无对错之分，提交后不可修改。
-          </p>
+        <section className="rounded-2xl border border-separator-border bg-background-primary-default px-6 py-6 shadow-xs sm:px-8 sm:py-7">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div className="space-y-1.5">
+              <h1 className="text-title-1-semibold text-text-primary">
+                {stepLabel}
+              </h1>
+              <p className="text-body-regular text-text-secondary">
+                请按真实感受逐题作答，答案无对错之分，提交后不可修改。
+              </p>
+            </div>
+            <span className="inline-flex w-fit items-center rounded-full border border-separator-border bg-background-secondary-default px-3.5 py-1 text-caption-1-medium text-text-secondary tabular-nums">
+              共 {definition.sections.length} 部分 · {totalItems} 题
+            </span>
+          </div>
         </section>
 
         {/* Sticky Minimal Progress Dock */}
-        <div className="sticky top-[61px] z-20 rounded-2xl border border-separator-border bg-background-primary-default/92 px-4 py-3.5 shadow-sm backdrop-blur-md sm:px-5">
-          <ProgressBar
-            label="作答进度"
-            value={progressPercent}
-            valueLabel={`已答 ${answeredCount} / ${totalItems}`}
-            size="md"
-          />
-
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {definition.sections.map((section, idx) => (
-                <button
-                  key={section.id}
-                  type="button"
-                  onClick={() => scrollToSection(section.id)}
-                  className={cx(
-                    "cursor-pointer rounded-xl border border-separator-border bg-background-secondary-default px-3 py-1.5 text-body-2-medium text-text-secondary transition-colors",
-                    "hover:border-border-button-hover hover:text-text-primary",
-                  )}
-                >
-                  第 {idx + 1} 部分
-                </button>
-              ))}
+        <div className="sticky top-[65px] z-[var(--z-sticky)] rounded-2xl border border-separator-border bg-background-primary-default/95 px-4 py-3 shadow-sm backdrop-blur-md sm:px-5">
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:gap-5">
+            <div className="min-w-0 lg:w-64 lg:shrink-0">
+              <ProgressBar
+                label="作答进度"
+                value={progressPercent}
+                valueLabel={`已答 ${answeredCount} / ${totalItems}`}
+                size="md"
+              />
             </div>
 
-            {firstUnansweredId ? (
-              <Button
-                variant="secondary"
-                size="small"
-                leadingIcon={RiFocus3Line}
-                onClick={() => scrollToItem(firstUnansweredId)}
-                className="h-8 rounded-xl px-3 text-body-2-medium"
-              >
-                定位未答题
-              </Button>
-            ) : null}
+            <div className="flex flex-1 flex-wrap items-center justify-between gap-2 lg:border-s lg:border-separator-border lg:ps-5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {definition.sections.map((section, idx) => {
+                  const stat = sectionStats[idx];
+                  const secAnswered = stat?.answered ?? 0;
+                  const secTotal = stat?.total ?? section.items.length;
+                  const isSectionDone =
+                    secTotal > 0 && secAnswered === secTotal;
+
+                  return (
+                    <button
+                      key={section.id}
+                      type="button"
+                      onClick={() => scrollToSection(section.id)}
+                      className={cx(
+                        "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-caption-1-medium tabular-nums outline-none transition-colors",
+                        "focus-visible:ring-2 focus-visible:ring-border-focus-ring",
+                        isSectionDone
+                          ? "border-accent-border-strong bg-background-primary-default text-text-primary hover:bg-background-primary-hover"
+                          : "border-separator-border bg-background-secondary-default text-text-secondary hover:border-border-button-hover hover:bg-background-secondary-hover hover:text-text-primary",
+                      )}
+                    >
+                      {isSectionDone ? (
+                        <RiCheckboxCircleFill
+                          className="size-3.5 shrink-0 text-status-lime-text"
+                          aria-hidden
+                        />
+                      ) : null}
+                      <span>
+                        第 {idx + 1} 部分 · {secAnswered}/{secTotal}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {firstUnansweredId ? (
+                <Button
+                  variant="secondary"
+                  size="small"
+                  leadingIcon={RiFocus3Line}
+                  onClick={() => scrollToItem(firstUnansweredId)}
+                  className="shrink-0 rounded-full px-3"
+                >
+                  定位未答题
+                </Button>
+              ) : null}
+            </div>
           </div>
         </div>
 
@@ -600,15 +664,15 @@ export function QuestionnaireForm({
         {missingList.length > 0 || submitError ? (
           <div
             role="alert"
-            className="rounded-3xl border border-border-error-default bg-background-tertiary-error p-5"
+            className="rounded-2xl border border-border-error-default bg-status-rose-background p-5"
           >
             <div className="flex items-start gap-3">
               <RiErrorWarningFill
-                className="mt-0.5 size-5 shrink-0 text-text-error-primary"
+                className="mt-0.5 size-5 shrink-0 text-status-rose-text"
                 aria-hidden
               />
               <div className="min-w-0 flex-1 space-y-3">
-                <p className="text-headline-medium text-text-error-primary">
+                <p className="text-body-semibold text-status-rose-text">
                   {submitError || "存在未作答或格式有误的题目"}
                 </p>
                 {missingList.length > 0 ? (
@@ -618,7 +682,7 @@ export function QuestionnaireForm({
                         key={item.itemId}
                         type="button"
                         onClick={() => scrollToItem(item.itemId)}
-                        className="cursor-pointer rounded-xl border border-border-error-default bg-background-primary-default px-3 py-1 text-body-2-medium text-text-error-primary transition-colors hover:bg-notification-error-background"
+                        className="cursor-pointer rounded-lg border border-border-error-default bg-background-primary-default px-2.5 py-1 text-caption-1-medium text-status-rose-text outline-none transition-colors hover:bg-status-rose-background focus-visible:ring-2 focus-visible:ring-border-focus-ring"
                       >
                         {item.label}
                       </button>
@@ -654,21 +718,22 @@ export function QuestionnaireForm({
           )}
 
           {/* Clean Submit Footer */}
-          <section className="rounded-3xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
+          <section className="rounded-2xl border border-separator-border bg-background-primary-default px-6 py-5 shadow-xs sm:px-8 sm:py-6">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 {remainingCount > 0 && firstUnansweredId ? (
                   <button
                     type="button"
                     onClick={() => scrollToItem(firstUnansweredId)}
-                    className="inline-flex cursor-pointer items-center gap-2 text-headline-medium text-text-secondary transition-colors hover:text-text-primary"
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-2lg px-2 py-1 text-body-medium text-text-secondary outline-none transition-colors hover:bg-background-secondary-default hover:text-text-primary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
                   >
-                    <RiFocus3Line className="size-5 shrink-0" aria-hidden />
+                    <RiFocus3Line className="size-4.5 shrink-0 text-accent-text" aria-hidden />
                     <span>还有 {remainingCount} 题未完成，点击定位</span>
                   </button>
                 ) : (
-                  <p className="text-headline-semibold text-text-primary">
-                    全部 {totalItems} 题已完成，可以提交问卷
+                  <p className="inline-flex items-center gap-2 text-body-semibold text-status-lime-text">
+                    <RiCheckboxCircleFill className="size-5 shrink-0" aria-hidden />
+                    <span>全部 {totalItems} 题已完成，可以提交问卷</span>
                   </p>
                 )}
               </div>
@@ -678,11 +743,11 @@ export function QuestionnaireForm({
                 variant="primary"
                 disabled={submitting}
                 leadingIcon={submitting ? undefined : RiSendPlane2Line}
-                className="h-12 w-full rounded-2xl px-8 text-headline-semibold sm:w-auto"
+                className="h-11 w-full rounded-xl px-7 text-body-semibold sm:w-auto"
               >
                 {submitting ? (
                   <span className="inline-flex items-center gap-2">
-                    <SpinnerGlyph size="sm" className="text-text-white" />
+                    <SpinnerGlyph size="sm" className="text-current" />
                     正在提交…
                   </span>
                 ) : (

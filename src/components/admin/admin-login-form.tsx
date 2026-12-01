@@ -8,7 +8,6 @@ import {
   RiArrowRightLine,
   RiErrorWarningFill,
   RiLockPasswordLine,
-  RiShieldKeyholeLine,
 } from "@remixicon/react";
 import { ThemeToggle } from "@/components/application/theme/theme-toggle";
 import { Button } from "@/components/base/buttons/button";
@@ -70,8 +69,8 @@ export function AdminLoginForm() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background-full text-text-primary">
-      <header className="sticky top-0 z-30 border-b border-separator-border bg-background-primary-default/85 backdrop-blur-md">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-separator-border bg-background-primary-default/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           <Link
             href="/"
             className="inline-flex min-w-0 items-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
@@ -82,7 +81,7 @@ export function AdminLoginForm() {
           <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
             <Link
               href="/"
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-body-medium text-text-secondary transition-colors hover:bg-background-secondary-default hover:text-text-primary"
+              className="inline-flex h-9 items-center gap-1.5 rounded-2lg px-3 text-body-medium text-text-secondary outline-none transition-colors hover:bg-background-secondary-default hover:text-text-primary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
             >
               <RiArrowLeftLine className="size-4" aria-hidden />
               返回官网
@@ -94,10 +93,13 @@ export function AdminLoginForm() {
 
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-12 sm:px-6">
         <PageTransition variant="enter">
-          <div className="rounded-3xl border border-separator-border bg-background-primary-default p-7 shadow-lg sm:p-9">
-            <div className="mb-7 space-y-4">
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-brand-szu-border bg-brand-szu-surface px-3.5 py-1 text-body-2-semibold text-brand-szu">
-                <RiShieldKeyholeLine className="size-4 shrink-0" aria-hidden />
+          <div className="rounded-2xl border border-separator-border bg-background-primary-default p-7 shadow-sm sm:p-8">
+            <div className="mb-6 space-y-4">
+              <div className="inline-flex items-center gap-2 rounded-full border border-separator-border bg-background-secondary-default px-3 py-1 text-caption-1-semibold text-text-secondary">
+                <span
+                  aria-hidden
+                  className="size-1.5 shrink-0 rounded-full bg-brand-szu"
+                />
                 <span>主试管理端</span>
               </div>
 
@@ -111,10 +113,10 @@ export function AdminLoginForm() {
               </div>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+            <form onSubmit={handleSubmit} className="space-y-4" noValidate>
               <Input
                 type="password"
-                aria-label="管理端口令"
+                label="管理端口令"
                 placeholder="请输入主试访问口令"
                 value={passcode}
                 onChange={(val) => {
@@ -124,8 +126,6 @@ export function AdminLoginForm() {
                 leadingIcon={RiLockPasswordLine}
                 isDisabled={submitting}
                 isInvalid={Boolean(error)}
-                fieldClassName="h-13 rounded-2xl px-4"
-                inputClassName="text-headline-medium"
                 autoComplete="current-password"
                 autoFocus
               />
@@ -133,13 +133,13 @@ export function AdminLoginForm() {
               {error ? (
                 <div
                   role="alert"
-                  className="flex items-start gap-2.5 rounded-2xl border border-border-error-default bg-background-tertiary-error p-3.5"
+                  className="flex items-start gap-2.5 rounded-2lg border border-border-error-default bg-background-tertiary-error px-3.5 py-2.5"
                 >
                   <RiErrorWarningFill
-                    className="mt-0.5 size-5 shrink-0 text-text-error-primary"
+                    className="mt-0.5 size-4 shrink-0 text-text-error-primary"
                     aria-hidden
                   />
-                  <p className="text-body-medium text-text-error-primary">
+                  <p className="text-body-2-medium text-text-error-primary">
                     {error}
                   </p>
                 </div>
@@ -150,11 +150,11 @@ export function AdminLoginForm() {
                 variant="primary"
                 disabled={submitting}
                 trailingIcon={submitting ? undefined : RiArrowRightLine}
-                className="h-12 w-full rounded-2xl text-headline-semibold"
+                className="h-11 w-full rounded-2lg"
               >
                 {submitting ? (
                   <span className="inline-flex items-center gap-2">
-                    <SpinnerGlyph size="sm" className="text-text-white" />
+                    <SpinnerGlyph size="sm" className="text-current" />
                     正在验证…
                   </span>
                 ) : (

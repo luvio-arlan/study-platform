@@ -73,7 +73,7 @@ export interface TextareaBaseProps
 const textareaStyles = sortCx({
   field: [
     "relative flex w-full flex-col",
-    "rounded-xl border border-border-button-default",
+    "rounded-2lg border border-border-button-default",
     "bg-background-primary-default text-foreground-icon-tertiary shadow-2xs",
     "transition-[border-color,background-color,box-shadow,color] duration-150 ease",
   ].join(" "),
@@ -86,8 +86,7 @@ const textareaStyles = sortCx({
   textarea: [
     "block w-full min-w-0 bg-transparent border-0 outline-none m-0 p-0 px-1",
     "font-sans text-body-regular text-text-primary",
-    "placeholder:text-text-tertiary",
-    "focus:placeholder:text-text-primary",
+    "placeholder:text-text-placeholder focus:placeholder:text-text-placeholder/70",
     "disabled:text-input-disabled-text disabled:placeholder:text-input-disabled-text",
     "disabled:cursor-not-allowed",
     "aria-invalid:placeholder:text-text-error-placeholder",
@@ -167,17 +166,18 @@ export function TextareaBase({
             !isFocusWithin &&
             !isDisabled &&
             !isInvalid &&
-            "ring-border-button-hover",
+            "border-border-button-hover",
           // Focus wins over hover
           isFocusWithin &&
             !isDisabled &&
             !isInvalid &&
-            "ring-border-button-active",
+            "border-border-button-active ring-2 ring-border-focus-ring/15",
           // Disabled
           isDisabled &&
             "bg-input-disabled-background text-input-disabled-foreground",
           // Invalid
-          isInvalid && "bg-background-tertiary-error text-foreground-icon-error",
+          isInvalid &&
+            "border-border-error-default bg-background-tertiary-error text-foreground-icon-error",
           ctx.fieldClassName,
           fieldClassName,
         )

@@ -138,7 +138,7 @@ export function TabList<T extends object>({ className, ref, ...props }: TabListP
         <span
           aria-hidden
           className={cx(
-            "pointer-events-none absolute bottom-0 left-0 h-0.5 bg-accent-600 motion-reduce:transition-none",
+            "pointer-events-none absolute bottom-0 left-0 h-0.5 bg-accent-text motion-reduce:transition-none",
             underline.animate &&
               "transition-[transform,width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
           )}
@@ -181,7 +181,7 @@ export function Tab({ className, children, icon: Icon, count, ref, ...props }: T
           <span
             className={cx(
               "inline-flex items-center gap-1.5 text-body-medium transition-colors duration-150",
-              isSelected ? "text-accent-600" : "text-text-secondary hover:text-text-primary",
+              isSelected ? "text-accent-text" : "text-text-secondary hover:text-text-primary",
             )}
           >
             {Icon && <Icon className="size-4 shrink-0" aria-hidden />}
@@ -190,10 +190,10 @@ export function Tab({ className, children, icon: Icon, count, ref, ...props }: T
           {count != null && (
             <span
               className={cx(
-                "inline-flex items-center justify-center rounded-sm px-1 py-px text-caption-1-medium whitespace-nowrap tabular-nums",
+                "inline-flex items-center justify-center rounded-sm px-1.5 py-px text-caption-1-medium whitespace-nowrap tabular-nums transition-colors duration-150",
                 isSelected
-                  ? "bg-tab-count-selected-background text-accent-600"
-                  : "bg-black/10 text-text-primary opacity-50",
+                  ? "bg-tab-count-selected-background text-accent-text"
+                  : "bg-background-secondary-default text-text-secondary",
               )}
             >
               {count}
