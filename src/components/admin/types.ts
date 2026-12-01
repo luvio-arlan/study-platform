@@ -1,0 +1,180 @@
+import type { StudyGroup } from "@/domain/scales";
+import type {
+  AnomalyMode,
+  ParticipantProgress,
+  QuestionnaireStepType,
+  SessionTimingResult,
+} from "@/domain/state-machine";
+
+export interface AdminPlatformConfig {
+  group1Url: string;
+  group2Url: string;
+  anomalyThresholdMinutes: number;
+  anomalyMode: AnomalyMode;
+  group3MinWaitSeconds: number;
+}
+
+export interface AdminBatchRecord {
+  id: string;
+  code: string;
+  name: string;
+  sessionOrder: number[];
+  followUpOpenAt: string | null;
+  followUpOpenAtShanghai?: string | null;
+  isDefault: boolean;
+  participantCount?: number;
+}
+
+export interface AdminSubmissionRecord {
+  id: string;
+  stepType: QuestionnaireStepType;
+  sessionNumber: number | null;
+  openedAt: string;
+  openedAtShanghai?: string;
+  submittedAt: string | null;
+  submittedAtShanghai?: string | null;
+  scores?: Record<string, number> | null;
+  scoresJson?: Record<string, number> | null;
+  isVoided: boolean;
+  voidReason: string | null;
+  voidedAt: string | null;
+  voidedAtShanghai?: string | null;
+}
+
+export interface AdminInterventionRecord {
+  id: string;
+  sessionNumber: number;
+  enteredAt: string;
+  enteredAtShanghai?: string;
+  externalClickedAt: string | null;
+  externalClickedAtShanghai?: string | null;
+  completedAt: string | null;
+  completedAtShanghai?: string | null;
+  isVoided: boolean;
+  voidReason: string | null;
+  voidedAt: string | null;
+  voidedAtShanghai?: string | null;
+}
+
+export interface AdminSessionTimingEntry {
+  sessionNumber: number;
+  theme?: string;
+  timing?: SessionTimingResult;
+  preSubmitToInterventionEnterSec?: number | null;
+  interventionDurationSec?: number | null;
+  preSubmitToInterventionCompleteSec?: number | null;
+  interventionCompleteToPostOpenSec?: number | null;
+  isPreToInterventionAnomaly?: boolean;
+  isInterventionToPostAnomaly?: boolean;
+  isAnomaly?: boolean;
+}
+
+export interface AdminParticipantRow {
+  id: string;
+  code: string;
+  group: StudyGroup;
+  batchId: string;
+  batchCode: string;
+  batchName: string;
+  isActive: boolean;
+  notes: string | null;
+  hasActiveSession: boolean;
+  activeSessionLastSeenAt: string | null;
+  activeSessionLastSeenShanghai: string | null;
+  hasAnomaly: boolean;
+  anomalyCount: number;
+  progress: ParticipantProgress;
+  submissions: AdminSubmissionRecord[];
+  interventions: AdminInterventionRecord[];
+  sessionTimings: AdminSessionTimingEntry[];
+}
+
+export interface AdminOverviewStats {
+  totalParticipants: number;
+  activeSessionsCount: number;
+  completedBaselineCount: number;
+  completedPostTestCount: number;
+  anomalyParticipantCount: number;
+  totalAnomalySessions: number;
+}
+
+export interface AdminOverviewResponse {
+  config: AdminPlatformConfig;
+  batches: AdminBatchRecord[];
+  stats: AdminOverviewStats;
+  participants: AdminParticipantRow[];
+}
+
+export function normalizeSessionTiming(
+  entry: AdminSessionTimingEntry,
+): {
+  sessionNumber: number;
+  preSubmitToInterventionEnterSec: number | null;
+  interventionDurationSec: number | null;
+  preSubmitToInterventionCompleteSec: number | null;
+  interventionCompleteToPostOpenSec: number | null;
+  isPreToInterventionAnomaly: boolean;
+  isInterventionToPostAnomaly: boolean;
+  isAnomaly: boolean;
+} {
+  const t = entry.timing;
+  return {
+    sessionNumber: entry.sessionNumber,
+    preSubmitToInterventionEnterSec:
+      t?.preSubmitToInterventionEnterSec ??
+      entry.preSubmitToInterventionEnterSec ??
+      null,
+    interventionDurationSec:
+      t?.interventionDurationSec ?? entry.interventionDurationSec ?? null,
+    preSubmitToInterventionCompleteSec:
+      t?.preSubmitToInterventionCompleteSec ??
+      entry.preSubmitToInterventionCompleteSec ??
+      null,
+    interventionCompleteToPostOpenSec:
+      t?.interventionCompleteToPostOpenSec ??
+      entry.interventionCompleteToPostOpenSec ??
+      null,
+    isPreToInterventionAnomaly:
+      t?.isPreToInterventionAnomaly ??
+      entry.isPreToInterventionAnomaly ??
+      false,
+    isInterventionToPostAnomaly:
+      t?.isInterventionToPostAnomaly ??
+      entry.isInterventionToPostAnomaly ??
+      false,
+    isAnomaly: t?.isAnomaly ?? entry.isAnomaly ?? false,
+  };
+}
+
+export function formatSecondsShort(sec: number | null | undefined): string {
+  if (sec === null || sec === undefined) return "—";
+  return `${sec} 秒`;
+}
+
+/**
+ * Convert an ISO date string into an `Asia/Shanghai` datetime-local input value (`YYYY-MM-DDTHH:mm`).
+ */
+export function isoToShanghaiDatetimeLocal(
+  iso: string | null | undefined,
+): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const shifted = new Date(d.getTime() + 8 * 60 * 60 * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(
+    shifted.getUTCDate(),
+  )}T${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}`;
+}
+
+/**
+ * Convert a datetime-local value interpreted in `Asia/Shanghai` (`+08:00`) into an ISO string.
+ */
+export function shanghaiDatetimeLocalToIso(localValue: string): string | null {
+  const trimmed = localValue.trim();
+  if (!trimmed) return null;
+  const withSeconds = trimmed.length === 16 ? `${trimmed}:00` : trimmed;
+  const parsed = new Date(`${withSeconds}+08:00`);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toISOString();
+}

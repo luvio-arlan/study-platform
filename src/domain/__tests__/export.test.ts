@@ -1,0 +1,292 @@
+import { describe, expect, it } from "vitest";
+import {
+  UTF8_BOM,
+  buildDetailsCsv,
+  buildExportJson,
+  buildSummaryCsv,
+  escapeCsvCell,
+  type ExportDataset,
+} from "../export";
+import {
+  LONG_ITEMS_FLAT,
+  PANAS20_ITEM_IDS,
+  PSS10_ITEM_IDS,
+  SCC12_ITEM_IDS,
+  SHORT_ITEMS_FLAT,
+  STATE_SCC4_ITEM_IDS,
+  UWES9_ITEM_IDS,
+} from "../scales";
+
+function buildFullLongAnswers(vScc = 3, vPss = 2, vUwes = 5) {
+  const answers: Record<string, number> = {};
+  for (const id of SCC12_ITEM_IDS) answers[id] = vScc;
+  for (const id of PSS10_ITEM_IDS) answers[id] = vPss;
+  for (const id of UWES9_ITEM_IDS) answers[id] = vUwes;
+  return answers;
+}
+
+function buildFullShortAnswers(
+  vPanas = 3,
+  vasStress = 40,
+  vasAnxiety = 30,
+  vStateScc = 2,
+) {
+  const answers: Record<string, number> = {};
+  for (const id of PANAS20_ITEM_IDS) answers[id] = vPanas;
+  answers.vas_stress = vasStress;
+  answers.vas_anxiety = vasAnxiety;
+  for (const id of STATE_SCC4_ITEM_IDS) answers[id] = vStateScc;
+  return answers;
+}
+
+/**
+ * Simple RFC 4180 CSV parser for verifying exported rows and escaped fields.
+ */
+function parseCsv(csvText: string): string[][] {
+  const withoutBom = csvText.startsWith(UTF8_BOM)
+    ? csvText.slice(1)
+    : csvText;
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < withoutBom.length; i++) {
+    const ch = withoutBom[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (withoutBom[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (ch === "\r" && withoutBom[i + 1] === "\n") {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+      i++;
+    } else if (ch === "\n") {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else {
+      cell += ch;
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
+
+describe("CSV escaping & export serializers", () => {
+  it("escapes commas, double quotes, CR, and LF per RFC 4180", () => {
+    expect(escapeCsvCell("plain")).toBe("plain");
+    expect(escapeCsvCell("a,b")).toBe('"a,b"');
+    expect(escapeCsvCell('he said "hi"')).toBe('"he said ""hi"""');
+    expect(escapeCsvCell("line1\nline2")).toBe('"line1\nline2"');
+    expect(escapeCsvCell("line1\r\nline2")).toBe('"line1\r\nline2"');
+    expect(escapeCsvCell(null)).toBe("");
+    expect(escapeCsvCell(undefined)).toBe("");
+    expect(escapeCsvCell(false)).toBe("false");
+  });
+
+  const sampleDataset: ExportDataset = {
+    exportedAt: "2026-06-05T02:00:00Z",
+    config: {
+      group1Url: "https://theraissist.art:6006/#/login",
+      group2Url: "https://qing.echoxai.net/login",
+      anomalyThresholdMinutes: 10,
+      anomalyMode: "TRANSITION_GAPS",
+      group3MinWaitSeconds: 0,
+    },
+    batches: [
+      {
+        id: "batch-pilot",
+        code: "PILOT",
+        name: "预实验批次",
+        sessionOrder: [1, 2],
+        followUpOpenAt: null,
+        isDefault: true,
+      },
+    ],
+    participants: [
+      {
+        id: "p-1",
+        code: "G1-P01",
+        group: "G1",
+        batchId: "batch-pilot",
+        isActive: true,
+      },
+    ],
+    submissions: [
+      {
+        id: "sub-base-voided",
+        participantId: "p-1",
+        stepType: "BASELINE",
+        sessionNumber: null,
+        openedAt: "2026-06-01T00:50:00Z",
+        submittedAt: "2026-06-01T00:55:00Z",
+        answers: buildFullLongAnswers(1, 1, 1),
+        isVoided: true,
+        voidReason: '误操作, 含"引号"\n第二行原因',
+        voidedAt: "2026-06-01T00:58:00Z",
+      },
+      {
+        id: "sub-base-valid",
+        participantId: "p-1",
+        stepType: "BASELINE",
+        sessionNumber: null,
+        openedAt: "2026-06-01T01:00:00Z",
+        submittedAt: "2026-06-01T01:05:00Z",
+        answers: buildFullLongAnswers(3, 2, 5),
+        isVoided: false,
+        voidReason: null,
+        voidedAt: null,
+      },
+      {
+        id: "sub-s1-pre",
+        participantId: "p-1",
+        stepType: "SESSION_PRE",
+        sessionNumber: 1,
+        openedAt: "2026-06-01T01:10:00Z",
+        submittedAt: "2026-06-01T01:15:00Z",
+        answers: buildFullShortAnswers(3, 60, 45, 2),
+        isVoided: false,
+        voidReason: null,
+        voidedAt: null,
+      },
+      {
+        id: "sub-s1-post",
+        participantId: "p-1",
+        stepType: "SESSION_POST",
+        sessionNumber: 1,
+        openedAt: "2026-06-01T01:58:00Z", // 18 min = 1080s after intervention completed (01:40) -> anomaly!
+        submittedAt: "2026-06-01T02:02:00Z",
+        answers: buildFullShortAnswers(4, 25, 15, 1),
+        isVoided: false,
+        voidReason: null,
+        voidedAt: null,
+      },
+    ],
+    interventions: [
+      {
+        id: "int-s1",
+        participantId: "p-1",
+        sessionNumber: 1,
+        enteredAt: "2026-06-01T01:17:00Z", // 120s after pre submitted
+        externalClickedAt: "2026-06-01T01:17:30Z",
+        completedAt: "2026-06-01T01:40:00Z", // 1380s duration
+        isVoided: false,
+        voidReason: null,
+        voidedAt: null,
+      },
+    ],
+  };
+
+  it("builds Summary CSV with UTF-8 BOM, Shanghai timestamps, scores, intervals, anomaly & void count", () => {
+    const csv = buildSummaryCsv(sampleDataset);
+    expect(csv.startsWith(UTF8_BOM)).toBe(true);
+
+    const rows = parseCsv(csv);
+    expect(rows).toHaveLength(2); // header + 1 participant
+    const [headers, row] = rows;
+    const byHeader = Object.fromEntries(headers.map((h, i) => [h, row[i]]));
+
+    expect(byHeader.participantCode).toBe("G1-P01");
+    expect(byHeader.group).toBe("G1");
+    expect(byHeader.batchCode).toBe("PILOT");
+    expect(byHeader.voidedRecordCount).toBe("1");
+    expect(byHeader.hasAnyTimingAnomaly).toBe("true");
+
+    // Baseline valid scores: SCC all 3 -> 36; PSS all 2 (m=1 -> 6*1 + 4*3 = 18); UWES all 5 -> 9*4 = 36, mean = 4
+    expect(byHeader.baseline_submittedAt_shanghai).toBe("2026-06-01 09:05:00");
+    expect(byHeader.baseline_submittedAt_iso).toBe("2026-06-01T09:05:00+08:00");
+    expect(byHeader.baseline_sccTotal).toBe("36");
+    expect(byHeader.baseline_pssTotal).toBe("18");
+    expect(byHeader.baseline_uwesTotal).toBe("36");
+    expect(byHeader.baseline_uwesMean).toBe("4");
+
+    // Session 1 timings & scores
+    expect(byHeader.s1_theme).toBe("画云朵");
+    expect(byHeader.s1_pre_panasPA).toBe("30");
+    expect(byHeader.s1_pre_vasStress).toBe("60");
+    expect(byHeader.s1_pre_stateSccTotal).toBe("16"); // 4 * (6-2)
+    expect(byHeader.s1_post_vasStress).toBe("25");
+    expect(byHeader.s1_post_stateSccTotal).toBe("20"); // 4 * (6-1)
+    expect(byHeader.s1_preSubmitToInterventionEnterSec).toBe("120");
+    expect(byHeader.s1_interventionDurationSec).toBe("1380");
+    expect(byHeader.s1_preSubmitToInterventionCompleteSec).toBe("1500");
+    expect(byHeader.s1_interventionCompleteToPostOpenSec).toBe("1080");
+    expect(byHeader.s1_isTimingAnomaly).toBe("true");
+  });
+
+  it("builds Details CSV preserving voided records, escaped special characters, and all 57 verbatim item headers", () => {
+    const csv = buildDetailsCsv(sampleDataset);
+    expect(csv.startsWith(UTF8_BOM)).toBe(true);
+
+    const rows = parseCsv(csv);
+    // header + 4 submissions + 1 intervention = 6 rows
+    expect(rows).toHaveLength(6);
+    const headers = rows[0];
+
+    // Check every single verbatim item header exists
+    for (const item of LONG_ITEMS_FLAT) {
+      expect(headers).toContain(`${item.id}:${item.text}`);
+    }
+    for (const item of SHORT_ITEMS_FLAT) {
+      expect(headers).toContain(`${item.id}:${item.text}`);
+    }
+
+    // Check voided row preserved with exact multiline/quoted voidReason unescaped back cleanly
+    const voidedRow = rows.find((r) => r[1] === "sub-base-voided");
+    expect(voidedRow).toBeDefined();
+    const voidedObj = Object.fromEntries(
+      headers.map((h, i) => [h, voidedRow![i]]),
+    );
+    expect(voidedObj.isVoided).toBe("true");
+    expect(voidedObj.voidReason).toBe('误操作, 含"引号"\n第二行原因');
+    expect(voidedObj.voidedAt_shanghai).toBe("2026-06-01 08:58:00");
+    expect(voidedObj["scc_1:我对自己的看法常常会矛盾"]).toBe("1");
+
+    // Check intervention row
+    const intRow = rows.find((r) => r[1] === "int-s1");
+    expect(intRow).toBeDefined();
+    const intObj = Object.fromEntries(headers.map((h, i) => [h, intRow![i]]));
+    expect(intObj.recordKind).toBe("INTERVENTION");
+    expect(intObj.enteredAt_shanghai).toBe("2026-06-01 09:17:00");
+    expect(intObj.externalClickedAt_shanghai).toBe("2026-06-01 09:17:30");
+    expect(intObj.completedAt_shanghai).toBe("2026-06-01 09:40:00");
+    expect(intObj.isTimingAnomaly).toBe("true");
+  });
+
+  it("builds complete JSON export including config snapshot, batches, valid & voided records, scores, and timings", () => {
+    const jsonStr = buildExportJson(sampleDataset);
+    const parsed = JSON.parse(jsonStr);
+
+    expect(parsed.schemaVersion).toBe("1.0");
+    expect(parsed.exportedAtShanghai).toBe("2026-06-05 10:00:00");
+    expect(parsed.exportedAtIso).toBe("2026-06-05T10:00:00+08:00");
+    expect(parsed.configSnapshot.anomalyMode).toBe("TRANSITION_GAPS");
+    expect(parsed.batches).toHaveLength(1);
+    expect(parsed.participants).toHaveLength(1);
+    expect(parsed.participants[0].submissions).toHaveLength(4);
+    expect(parsed.participants[0].interventions).toHaveLength(1);
+    expect(parsed.participants[0].hasAnyTimingAnomaly).toBe(true);
+    expect(parsed.participants[0].sessionTimings[0].timing.isAnomaly).toBe(
+      true,
+    );
+  });
+});

@@ -1,0 +1,491 @@
+import { Prisma, type ParticipantGroup, type PlatformConfig, type QuestionnaireType } from "@prisma/client";
+import {
+  buildDetailsCsv,
+  buildExportJson,
+  buildSummaryCsv,
+  type ExportDataset,
+  type ExportSubmissionRecord,
+} from "@/domain/export";
+import { DEFAULT_FORMAL_SESSION_ORDER, DEFAULT_PILOT_SESSION_ORDER } from "@/domain/scales";
+import {
+  scoreLongQuestionnaire,
+  scoreShortQuestionnaire,
+  validateLongAnswers,
+  validateShortAnswers,
+} from "@/domain/scoring";
+import {
+  assertCanOpenOrSubmitStep,
+  computeParticipantProgress,
+  formatShanghaiIso,
+  formatShanghaiTime,
+  StepAccessError,
+} from "@/domain/state-machine";
+import { getParticipantSession, hasActiveParticipantSession } from "./auth";
+import { db } from "./db";
+import { HttpError } from "./http";
+
+const CONFIG_ID = "singleton";
+const participantRecords = {
+  batch: true,
+  questionnaireSubmissions: { orderBy: [{ openedAt: "asc" }, { id: "asc" }] },
+  interventionRecords: { orderBy: [{ enteredAt: "asc" }, { id: "asc" }] },
+} satisfies Prisma.ParticipantInclude;
+
+type ParticipantWithRecords = Prisma.ParticipantGetPayload<{ include: typeof participantRecords }>;
+type ParticipantIdentity = Pick<ParticipantWithRecords, "id" | "code" | "group"> & {
+  batch: { code: string; name: string };
+};
+type ConfigValues = ExportDataset["config"];
+type QuestionnaireStep = { type: QuestionnaireType; sessionNumber?: number };
+
+export function participantIdentity(participant: ParticipantIdentity) {
+  const { id, code, group, batch } = participant;
+  return { id, code, group, batchCode: batch.code, batchName: batch.name };
+}
+
+function configValues(config: PlatformConfig): ConfigValues {
+  const { group1Url, group2Url, group3MinWaitSeconds, anomalyThresholdMinutes, anomalyMode } = config;
+  return { group1Url, group2Url, group3MinWaitSeconds, anomalyThresholdMinutes, anomalyMode };
+}
+
+async function ensurePlatformConfig(client: Prisma.TransactionClient = db) {
+  const where = { id: CONFIG_ID };
+  const existing = await client.platformConfig.findUnique({ where });
+  if (existing) return existing;
+
+  await client.platformConfig.createMany({ data: where, skipDuplicates: true });
+  return client.platformConfig.findUniqueOrThrow({ where });
+}
+
+async function withBatchWrite<T>(work: (tx: Prisma.TransactionClient) => Promise<T>) {
+  await ensurePlatformConfig();
+  return db.$transaction(async (tx) => {
+    // The singleton row serializes initial batch creation and changes to the default batch.
+    await tx.$queryRaw`SELECT id FROM "PlatformConfig" WHERE id = ${CONFIG_ID} FOR UPDATE`;
+    return work(tx);
+  });
+}
+
+async function ensureDefaultBatches() {
+  const initialBatches = [
+    { code: "PILOT", name: "预实验批次", sessionOrder: [...DEFAULT_PILOT_SESSION_ORDER], isDefault: true },
+    { code: "FORMAL", name: "正式研究批次", sessionOrder: [...DEFAULT_FORMAL_SESSION_ORDER], isDefault: false },
+  ];
+  const codes = initialBatches.map(({ code }) => code);
+  if (await db.batch.count({ where: { code: { in: codes } } }) === codes.length) return;
+
+  await withBatchWrite(async (tx) => {
+    const hasDefault = await tx.batch.count({ where: { isDefault: true } }) > 0;
+    await tx.batch.createMany({
+      data: initialBatches.map((batch) => ({ ...batch, isDefault: batch.isDefault && !hasDefault })),
+      skipDuplicates: true,
+    });
+  });
+}
+
+export async function loadPlatformSettings() {
+  const config = await ensurePlatformConfig();
+  await ensureDefaultBatches();
+  const batches = await db.batch.findMany({ orderBy: [{ isDefault: "desc" }, { code: "asc" }] });
+  return { config, batches };
+}
+
+function participantProgress(participant: ParticipantWithRecords, config: PlatformConfig, now: Date) {
+  return computeParticipantProgress({
+    batchSessionOrder: participant.batch.sessionOrder,
+    followUpOpenAt: participant.batch.followUpOpenAt,
+    now,
+    submissions: participant.questionnaireSubmissions.map((record) => ({ ...record, stepType: record.type })),
+    interventions: participant.interventionRecords,
+    config,
+  });
+}
+
+type StudyContext = {
+  tx: Prisma.TransactionClient;
+  participant: ParticipantWithRecords;
+  config: PlatformConfig;
+  now: Date;
+  progress: ReturnType<typeof participantProgress>;
+};
+
+async function withParticipantStudy<T>(work: (context: StudyContext) => T | Promise<T>) {
+  const result = await db.$transaction(async (tx) => {
+    // Refreshing the session locks the participant until the step has been checked and written.
+    const session = await getParticipantSession(tx);
+    if (!session) throw new HttpError("请先登录", 401);
+
+    const participant = await tx.participant.findUniqueOrThrow({
+      where: { id: session.id },
+      include: participantRecords,
+    });
+    const config = await ensurePlatformConfig(tx);
+    const now = new Date();
+    const progress = participantProgress(participant, config, now);
+    try {
+      return { data: await work({ tx, participant, config, now, progress }) };
+    } catch (error) {
+      // Commit the session refresh even when an authenticated request fails validation.
+      if (error instanceof HttpError || error instanceof StepAccessError) return { error };
+      throw error;
+    }
+  });
+
+  if (result.error) throw result.error;
+  return result.data;
+}
+
+export function loadParticipantProgress() {
+  return withParticipantStudy(({ participant, config, progress }) => ({
+    participant: participantIdentity(participant),
+    config: configValues(config),
+    progress,
+  }));
+}
+
+function nextAttemptNumber(records: readonly { attemptNumber: number }[]) {
+  return records.reduce((max, record) => Math.max(max, record.attemptNumber), 0) + 1;
+}
+
+function questionnaireAttempt({ participant, progress }: StudyContext, step: QuestionnaireStep, action: "OPEN" | "SUBMIT") {
+  const { type } = step;
+  const lockedStep = assertCanOpenOrSubmitStep({ progress, stepType: type, sessionNumber: step.sessionNumber, action });
+  const { sessionNumber } = lockedStep;
+  const attempts = participant.questionnaireSubmissions.filter((record) => (
+    record.type === type && record.sessionNumber === sessionNumber
+  ));
+  const draft = attempts.findLast((record) => !record.isVoided && !record.submittedAt);
+  return { attempts, draft, type, sessionNumber };
+}
+
+export function openQuestionnaire(step: QuestionnaireStep) {
+  return withParticipantStudy(async (context) => {
+    const { tx, participant, now } = context;
+    const { attempts, draft, type, sessionNumber } = questionnaireAttempt(context, step, "OPEN");
+    const submission = draft ?? await tx.questionnaireSubmission.create({
+      data: { participantId: participant.id, type, sessionNumber, openedAt: now, attemptNumber: nextAttemptNumber(attempts) },
+    });
+    return {
+      submissionId: submission.id,
+      type,
+      sessionNumber,
+      openedAt: formatShanghaiIso(submission.openedAt),
+      openedAtShanghai: formatShanghaiTime(submission.openedAt),
+    };
+  });
+}
+
+export function submitQuestionnaire(step: QuestionnaireStep & { answers: unknown }) {
+  return withParticipantStudy(async (context) => {
+    const { tx, participant, now } = context;
+    const { attempts, draft, type, sessionNumber } = questionnaireAttempt(context, step, "SUBMIT");
+    const isShort = type === "SESSION_PRE" || type === "SESSION_POST";
+    const validation = isShort ? validateShortAnswers(step.answers) : validateLongAnswers(step.answers);
+    if (!validation.success) {
+      const fieldErrors: Record<string, string> = {};
+      for (const { itemId, message } of validation.invalidItems) {
+        fieldErrors[itemId] ??= message;
+      }
+      throw new HttpError("请检查问卷作答", 400, { missingIds: validation.missingItemIds, fieldErrors });
+    }
+
+    const scores = isShort ? scoreShortQuestionnaire(validation.data) : scoreLongQuestionnaire(validation.data);
+    const data = { submittedAt: now, answersJson: JSON.stringify(validation.data), scoresJson: JSON.stringify(scores) };
+    const submission = draft
+      ? await tx.questionnaireSubmission.update({ where: { id: draft.id }, data })
+      : await tx.questionnaireSubmission.create({
+          data: {
+            ...data, participantId: participant.id, type, sessionNumber,
+            openedAt: now, attemptNumber: nextAttemptNumber(attempts),
+          },
+        });
+
+    return { submissionId: submission.id, submittedAt: formatShanghaiIso(now), submittedAtShanghai: formatShanghaiTime(now), scores };
+  });
+}
+
+function interventionAttempt(context: StudyContext, sessionNumber: number, action: "OPEN" | "SUBMIT") {
+  const { participant, progress, config, now } = context;
+  const attempts = participant.interventionRecords.filter((record) => record.sessionNumber === sessionNumber);
+  const pending = attempts.findLast((record) => !record.isVoided && !record.completedAt);
+  assertCanOpenOrSubmitStep({
+    progress, stepType: "INTERVENTION", sessionNumber, action, group: participant.group,
+    interventionEnteredAt: pending?.enteredAt, group3MinWaitSeconds: config.group3MinWaitSeconds, now,
+  });
+  return { attempts, pending };
+}
+
+export function enterIntervention(sessionNumber: number) {
+  return withParticipantStudy(async (context) => {
+    const { tx, participant, config, now } = context;
+    const { attempts, pending } = interventionAttempt(context, sessionNumber, "OPEN");
+    const record = pending ?? await tx.interventionRecord.create({
+      data: { participantId: participant.id, sessionNumber, enteredAt: now, attemptNumber: nextAttemptNumber(attempts) },
+    });
+    const urls = { G1: config.group1Url, G2: config.group2Url, G3: null };
+    return {
+      recordId: record.id,
+      sessionNumber,
+      group: participant.group,
+      enteredAt: formatShanghaiIso(record.enteredAt),
+      enteredAtShanghai: formatShanghaiTime(record.enteredAt),
+      externalClickedAt: record.externalClickedAt ? formatShanghaiIso(record.externalClickedAt) : null,
+      externalUrl: urls[participant.group],
+      group3MinWaitSeconds: config.group3MinWaitSeconds,
+    };
+  });
+}
+
+export function clickInterventionExternal(sessionNumber: number) {
+  return withParticipantStudy(async (context) => {
+    const { tx, participant, now } = context;
+    const { pending } = interventionAttempt(context, sessionNumber, "OPEN");
+    if (!pending) throw new HttpError("请先进入干预页面", 400);
+    if (participant.group === "G3") throw new HttpError("当前组别没有外部干预链接", 400);
+
+    if (!pending.externalClickedAt) {
+      await tx.interventionRecord.update({ where: { id: pending.id }, data: { externalClickedAt: now } });
+    }
+    return { ok: true, externalClickedAt: formatShanghaiIso(pending.externalClickedAt ?? now) };
+  });
+}
+
+export function completeIntervention(sessionNumber: number) {
+  return withParticipantStudy(async (context) => {
+    const { tx, participant, now } = context;
+    const { pending } = interventionAttempt(context, sessionNumber, "SUBMIT");
+    if (!pending) throw new HttpError("请先进入干预页面", 400);
+    if (participant.group !== "G3" && !pending.externalClickedAt) {
+      throw new HttpError("请先点击打开外部干预链接", 400);
+    }
+
+    await tx.interventionRecord.update({ where: { id: pending.id }, data: { completedAt: now } });
+    return { ok: true, completedAt: formatShanghaiIso(now), completedAtShanghai: formatShanghaiTime(now) };
+  });
+}
+
+const adminParticipantSelect = {
+  id: true,
+  code: true,
+  group: true,
+  batchId: true,
+  batch: { select: { code: true, name: true } },
+  isActive: true,
+  notes: true,
+  activeSessionLastSeenAt: true,
+} satisfies Prisma.ParticipantSelect;
+
+type AdminParticipant = Prisma.ParticipantGetPayload<{ select: typeof adminParticipantSelect }>;
+
+function adminParticipantFields(participant: AdminParticipant) {
+  return {
+    ...participantIdentity(participant),
+    batchId: participant.batchId,
+    isActive: participant.isActive,
+    notes: participant.notes,
+    activeSessionLastSeenAt: participant.activeSessionLastSeenAt ? formatShanghaiIso(participant.activeSessionLastSeenAt) : null,
+    activeSessionLastSeenShanghai: participant.activeSessionLastSeenAt ? formatShanghaiTime(participant.activeSessionLastSeenAt) : null,
+  };
+}
+
+function exportSubmission(record: ParticipantWithRecords["questionnaireSubmissions"][number]): ExportSubmissionRecord {
+  return {
+    id: record.id,
+    participantId: record.participantId,
+    stepType: record.type,
+    sessionNumber: record.sessionNumber,
+    openedAt: record.openedAt,
+    submittedAt: record.submittedAt,
+    answers: record.answersJson ? JSON.parse(record.answersJson) : {},
+    scores: record.scoresJson ? JSON.parse(record.scoresJson) : null,
+    isVoided: record.isVoided,
+    voidReason: record.voidReason,
+    voidedAt: record.voidedAt,
+  };
+}
+
+function adminParticipantRow(participant: ParticipantWithRecords, config: PlatformConfig, now: Date) {
+  const progress = participantProgress(participant, config, now);
+  const sessionTimings = progress.sessions.map(({ sessionNumber, theme, timing }) => ({ sessionNumber, theme, timing }));
+  const anomalyCount = sessionTimings.filter(({ timing }) => timing.isAnomaly).length;
+
+  return {
+    ...adminParticipantFields(participant),
+    hasActiveSession: hasActiveParticipantSession(participant, now),
+    hasAnomaly: progress.hasAnyTimingAnomaly,
+    anomalyCount,
+    progress,
+    submissions: participant.questionnaireSubmissions.map((record) => ({
+      ...record,
+      ...exportSubmission(record),
+      openedAtShanghai: formatShanghaiTime(record.openedAt),
+      submittedAtShanghai: record.submittedAt ? formatShanghaiTime(record.submittedAt) : null,
+      voidedAtShanghai: record.voidedAt ? formatShanghaiTime(record.voidedAt) : null,
+    })),
+    interventions: participant.interventionRecords.map((record) => ({
+      ...record,
+      enteredAtShanghai: formatShanghaiTime(record.enteredAt),
+      externalClickedAtShanghai: record.externalClickedAt ? formatShanghaiTime(record.externalClickedAt) : null,
+      completedAtShanghai: record.completedAt ? formatShanghaiTime(record.completedAt) : null,
+      voidedAtShanghai: record.voidedAt ? formatShanghaiTime(record.voidedAt) : null,
+    })),
+    sessionTimings,
+  };
+}
+
+export type AdminParticipantRow = ReturnType<typeof adminParticipantRow>;
+
+export async function buildAdminOverview(filters: {
+  batchId?: string;
+  group?: ParticipantGroup;
+  search?: string;
+  onlyAnomalies?: boolean;
+}) {
+  const { batchId, group, search, onlyAnomalies } = filters;
+  const { config, batches } = await loadPlatformSettings();
+  const records = await db.participant.findMany({
+    where: {
+      batchId,
+      group,
+      OR: search ? [
+        { code: { contains: search, mode: "insensitive" } },
+        { notes: { contains: search, mode: "insensitive" } },
+      ] : undefined,
+    },
+    include: participantRecords,
+    orderBy: { code: "asc" },
+  });
+  const now = new Date();
+  const participants = records.map((record) => adminParticipantRow(record, config, now))
+    .filter((participant) => !onlyAnomalies || participant.hasAnomaly);
+
+  return {
+    config,
+    batches,
+    stats: {
+      totalParticipants: participants.length,
+      activeSessionsCount: participants.filter((p) => p.hasActiveSession).length,
+      completedBaselineCount: participants.filter((p) => p.progress.baseline.status === "COMPLETED").length,
+      completedPostTestCount: participants.filter((p) => p.progress.postTest.status === "COMPLETED").length,
+      anomalyParticipantCount: participants.filter((p) => p.hasAnomaly).length,
+      totalAnomalySessions: participants.reduce((total, p) => total + p.anomalyCount, 0),
+    },
+    participants,
+  };
+}
+
+export function createParticipants(batchId: string, items: { code: string; group: ParticipantGroup; notes?: string }[]) {
+  return db.$transaction(async (tx) => {
+    await tx.batch.findUniqueOrThrow({ where: { id: batchId }, select: { id: true } });
+    const created = await tx.participant.createManyAndReturn({
+      data: items.map((item) => ({ ...item, code: item.code.trim().toUpperCase(), batchId })),
+      skipDuplicates: true,
+      select: adminParticipantSelect,
+    });
+    const byCode = new Map(created.map((participant) => [participant.code, participant]));
+    const skippedCodes: string[] = [];
+    const participants = [];
+    for (const item of items) {
+      const code = item.code.trim().toUpperCase();
+      const participant = byCode.get(code);
+      if (participant) {
+        participants.push(adminParticipantFields(participant));
+        byCode.delete(code);
+      } else {
+        skippedCodes.push(code);
+      }
+    }
+    return { createdCount: participants.length, skippedCodes, participants };
+  });
+}
+
+export async function updateParticipant(id: string, changes: {
+  isActive?: boolean;
+  batchId?: string;
+  group?: ParticipantGroup;
+  notes?: string;
+  releaseSession?: boolean;
+}) {
+  const { releaseSession, ...fields } = changes;
+  const participant = await db.participant.update({
+    where: { id },
+    data: {
+      ...fields,
+      ...(releaseSession || fields.isActive === false ? { activeSessionToken: null, activeSessionLastSeenAt: null } : {}),
+    },
+    select: adminParticipantSelect,
+  });
+  return adminParticipantFields(participant);
+}
+
+export async function voidStudyRecord(targetType: "QUESTIONNAIRE" | "INTERVENTION", recordId: string, reason: string) {
+  await db.$transaction(async (tx) => {
+    const lookup = { where: { id: recordId }, select: { participantId: true } };
+    const record = targetType === "QUESTIONNAIRE"
+      ? await tx.questionnaireSubmission.findUniqueOrThrow(lookup)
+      : await tx.interventionRecord.findUniqueOrThrow(lookup);
+    // Coordinate with participant writes so access checks never race against voiding.
+    await tx.$queryRaw`SELECT id FROM "Participant" WHERE id = ${record.participantId} FOR UPDATE`;
+    const update = {
+      where: { id: recordId, isVoided: false },
+      data: { isVoided: true, voidedAt: new Date(), voidReason: reason },
+    };
+    if (targetType === "QUESTIONNAIRE") await tx.questionnaireSubmission.updateMany(update);
+    else await tx.interventionRecord.updateMany(update);
+  });
+}
+
+export async function updatePlatformConfig(data: Partial<ConfigValues>) {
+  await ensurePlatformConfig();
+  return db.platformConfig.update({ where: { id: CONFIG_ID }, data });
+}
+
+type BatchChanges = { name?: string; sessionOrder?: number[]; followUpOpenAt?: Date | null; isDefault?: boolean };
+
+export async function createBatch(data: BatchChanges & { code: string; name: string; sessionOrder: number[] }) {
+  await ensureDefaultBatches();
+  return withBatchWrite(async (tx) => {
+    if (data.isDefault) await tx.batch.updateMany({ where: { isDefault: true }, data: { isDefault: false } });
+    return tx.batch.create({ data });
+  });
+}
+
+export async function updateBatch(id: string, data: BatchChanges) {
+  return withBatchWrite(async (tx) => {
+    if (data.isDefault) {
+      await tx.batch.updateMany({ where: { id: { not: id }, isDefault: true }, data: { isDefault: false } });
+    }
+    return tx.batch.update({ where: { id }, data });
+  });
+}
+
+async function loadExportDataset(batchId?: string): Promise<ExportDataset> {
+  await loadPlatformSettings();
+  return db.$transaction(async (tx) => {
+    const batches = await tx.batch.findMany({ where: { id: batchId }, orderBy: { code: "asc" } });
+    if (batchId && !batches.length) throw new HttpError("批次不存在", 404);
+    const participants = await tx.participant.findMany({
+      where: { batchId }, include: participantRecords, orderBy: { code: "asc" },
+    });
+    const config = await tx.platformConfig.findUniqueOrThrow({ where: { id: CONFIG_ID } });
+    return {
+      exportedAt: new Date(),
+      config: configValues(config),
+      batches,
+      participants: participants.map(({ id, code, group, batchId, isActive, createdAt }) => (
+        { id, code, group, batchId, isActive, createdAt }
+      )),
+      submissions: participants.flatMap((p) => p.questionnaireSubmissions.map(exportSubmission)),
+      interventions: participants.flatMap((p) => p.interventionRecords),
+    };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+export async function buildStudyExport(format: "summary-csv" | "details-csv" | "json", batchId?: string) {
+  const dataset = await loadExportDataset(batchId);
+  switch (format) {
+    case "summary-csv": return buildSummaryCsv(dataset);
+    case "details-csv": return buildDetailsCsv(dataset);
+    case "json": return buildExportJson(dataset);
+  }
+}

@@ -1,0 +1,17 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: study-platform-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: study
+      POSTGRES_PASSWORD: study_local_dev
+      POSTGRES_DB: study_platform
+      TZ: Asia/Shanghai
+    ports:
+      - "5439:5432"
+    volumes:
+      - study_platform_pgdata:/var/lib/postgresql/data
+
+volumes:
+  study_platform_pgdata:

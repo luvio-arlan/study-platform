@@ -1,0 +1,104 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AnomalyMode {
+  TRANSITION_GAPS
+  LITERAL_DOC
+}
+
+enum ParticipantGroup {
+  G1
+  G2
+  G3
+}
+
+enum QuestionnaireType {
+  BASELINE
+  SESSION_PRE
+  SESSION_POST
+  POST_TEST
+  FOLLOW_UP
+}
+
+model PlatformConfig {
+  id                      String      @id @default("singleton")
+  group1Url               String      @default("https://theraissist.art:6006/#/login")
+  group2Url               String      @default("https://qing.echoxai.net/login")
+  anomalyThresholdMinutes Int         @default(10)
+  anomalyMode             AnomalyMode @default(TRANSITION_GAPS)
+  group3MinWaitSeconds    Int         @default(0)
+  updatedAt               DateTime    @updatedAt @db.Timestamptz(3)
+}
+
+model Batch {
+  id             String        @id @default(cuid())
+  code           String        @unique
+  name           String
+  sessionOrder   Int[]
+  followUpOpenAt DateTime?     @db.Timestamptz(3)
+  isDefault      Boolean       @default(false)
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
+  participants   Participant[]
+}
+
+model Participant {
+  id                       String                    @id @default(cuid())
+  code                     String                    @unique
+  group                    ParticipantGroup
+  batchId                  String
+  batch                    Batch                     @relation(fields: [batchId], references: [id])
+  isActive                 Boolean                   @default(true)
+  notes                    String                    @default("")
+  activeSessionToken       String?
+  activeSessionLastSeenAt  DateTime?                 @db.Timestamptz(3)
+  createdAt                DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime                  @updatedAt @db.Timestamptz(3)
+  questionnaireSubmissions QuestionnaireSubmission[]
+  interventionRecords      InterventionRecord[]
+}
+
+model QuestionnaireSubmission {
+  id            String            @id @default(cuid())
+  participantId String
+  participant   Participant       @relation(fields: [participantId], references: [id])
+  type          QuestionnaireType
+  sessionNumber Int?
+  attemptNumber Int               @default(1)
+  openedAt      DateTime          @db.Timestamptz(3)
+  submittedAt   DateTime?         @db.Timestamptz(3)
+  answersJson   String?           @db.Text
+  scoresJson    String?           @db.Text
+  isVoided      Boolean           @default(false)
+  voidReason    String?
+  voidedAt      DateTime?         @db.Timestamptz(3)
+  createdAt     DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime          @updatedAt @db.Timestamptz(3)
+
+  @@index([participantId, type, sessionNumber])
+}
+
+model InterventionRecord {
+  id                String      @id @default(cuid())
+  participantId     String
+  participant       Participant @relation(fields: [participantId], references: [id])
+  sessionNumber     Int
+  attemptNumber     Int         @default(1)
+  enteredAt         DateTime    @db.Timestamptz(3)
+  externalClickedAt DateTime?   @db.Timestamptz(3)
+  completedAt       DateTime?   @db.Timestamptz(3)
+  isVoided          Boolean     @default(false)
+  voidReason        String?
+  voidedAt          DateTime?   @db.Timestamptz(3)
+  createdAt         DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime    @updatedAt @db.Timestamptz(3)
+
+  @@index([participantId, sessionNumber])
+}
