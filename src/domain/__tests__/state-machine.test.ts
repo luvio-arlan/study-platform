@@ -6,6 +6,7 @@ import {
   computeSessionTiming,
   formatShanghaiIso,
   formatShanghaiTime,
+  getStepLabel,
   type InterventionRecordInput,
   type SubmissionRecordInput,
 } from "../state-machine";
@@ -459,5 +460,19 @@ describe("computeSessionTiming (TRANSITION_GAPS vs LITERAL_DOC)", () => {
       { anomalyThresholdMinutes: 10, anomalyMode: "TRANSITION_GAPS" },
     );
     expect(boundary.isAnomaly).toBe(false);
+  });
+});
+
+describe("getStepLabel group visibility", () => {
+  it("shows drawing themes only for G1 and hides them for G2 and G3", () => {
+    expect(getStepLabel("SESSION_PRE", 1, "G1")).toBe("第 1 节（画云朵）· 节前测量");
+    expect(getStepLabel("INTERVENTION", 1, "G1")).toBe("第 1 节（画云朵）· 干预");
+    expect(getStepLabel("SESSION_POST", 1, "G1")).toBe("第 1 节（画云朵）· 节后测量");
+
+    expect(getStepLabel("SESSION_PRE", 1, "G2")).toBe("第 1 节 · 节前测量");
+    expect(getStepLabel("INTERVENTION", 1, "G2")).toBe("第 1 节 · 干预");
+    expect(getStepLabel("SESSION_POST", 1, "G2")).toBe("第 1 节 · 节后测量");
+
+    expect(getStepLabel("INTERVENTION", 2, "G3")).toBe("第 2 节 · 干预");
   });
 });

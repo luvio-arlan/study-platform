@@ -236,12 +236,17 @@ function SessionStepper({
 
 function SessionCard({
   session,
+  showTheme,
   onStart,
 }: {
   session: SessionProgressSummary;
+  showTheme: boolean;
   onStart: (step: StepState) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const sessionTitle = showTheme
+    ? `第 ${session.sessionNumber} 节 · ${session.theme}`
+    : `第 ${session.sessionNumber} 节`;
 
   const hasAvailable =
     session.pre.status === "AVAILABLE" ||
@@ -254,7 +259,7 @@ function SessionCard({
       <section className="rounded-2xl border border-accent-border-strong bg-background-primary-default p-6 shadow-sm sm:p-7">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-title-3-semibold text-text-primary">
-            第 {session.sessionNumber} 节 · {session.theme}
+            {sessionTitle}
           </h3>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-separator-border bg-accent-surface px-3 py-1 text-caption-1-semibold text-accent-text">
             <StatusDot color="indigo" />
@@ -283,7 +288,7 @@ function SessionCard({
               aria-hidden
             />
             <span className="truncate text-body-semibold text-text-primary">
-              第 {session.sessionNumber} 节 · {session.theme}
+              {sessionTitle}
             </span>
           </div>
 
@@ -319,7 +324,7 @@ function SessionCard({
           aria-hidden
         />
         <span className="truncate text-body-medium text-text-secondary">
-          第 {session.sessionNumber} 节 · {session.theme}
+          {sessionTitle}
         </span>
       </div>
       <span className="shrink-0 text-caption-1-medium text-text-tertiary">
@@ -566,6 +571,7 @@ export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
               <SessionCard
                 key={session.sessionNumber}
                 session={session}
+                showTheme={participant.group === "G1"}
                 onStart={handleStartStep}
               />
             ))}

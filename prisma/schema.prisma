@@ -30,7 +30,7 @@ enum QuestionnaireType {
 model PlatformConfig {
   id                      String      @id @default("singleton")
   group1Url               String      @default("https://theraissist.art:6006/#/login")
-  group2Url               String      @default("https://qing.echoxai.net/login")
+  group2Url               String      @default("https://qing.echoxai.net/study")
   anomalyThresholdMinutes Int         @default(10)
   anomalyMode             AnomalyMode @default(TRANSITION_GAPS)
   group3MinWaitSeconds    Int         @default(0)
@@ -56,6 +56,7 @@ model Participant {
   batchId                  String
   batch                    Batch                     @relation(fields: [batchId], references: [id])
   isActive                 Boolean                   @default(true)
+  theraissistAccount       String?
   notes                    String                    @default("")
   activeSessionToken       String?
   activeSessionLastSeenAt  DateTime?                 @db.Timestamptz(3)

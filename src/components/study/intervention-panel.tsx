@@ -10,13 +10,13 @@ import {
   RiExternalLinkLine,
   RiLock2Line,
   RiMoonClearLine,
-  RiPaletteLine,
 } from "@remixicon/react";
 import { Button } from "@/components/base/buttons/button";
 import { AlertDialog } from "@/components/base/modal/modal";
 import { Skeleton, SkeletonText } from "@/components/base/skeleton/skeleton";
 import { toast } from "@/components/base/toast/toast";
 import { GroupBadge } from "@/components/study/group-badge";
+import { Group1InterventionView } from "@/components/study/group1-intervention-view";
 import { StudyShell } from "@/components/study/study-shell";
 import {
   formatMmSs,
@@ -24,13 +24,11 @@ import {
   type ParticipantIdentity,
 } from "@/components/study/types";
 import {
-  GROUP1_INSTRUCTION,
   GROUP3_INSTRUCTION,
   getSessionTheme,
 } from "@/domain/scales";
 import { cx } from "@/utils/cx";
 
-const REFERENCE_REST_SECONDS = 20 * 60;
 const RING_RADIUS = 88;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
@@ -147,14 +145,11 @@ export function InterventionPanel({
     return Math.max(0, Math.floor((nowMs - enteredMs) / 1000));
   }, [record, nowMs]);
 
-  const minWaitSeconds = record?.group3MinWaitSeconds ?? 0;
+  const minWaitSeconds = Math.max(0, record?.group3MinWaitSeconds ?? 0);
   const remainingMinWait = Math.max(0, minWaitSeconds - elapsedSeconds);
-  const referenceRemaining = Math.max(
-    0,
-    REFERENCE_REST_SECONDS - elapsedSeconds,
-  );
-  const referenceRatio = Math.min(1, elapsedSeconds / REFERENCE_REST_SECONDS);
-  const ringDashOffset = RING_CIRCUMFERENCE * (1 - referenceRatio);
+  const waitRatio =
+    minWaitSeconds > 0 ? Math.min(1, elapsedSeconds / minWaitSeconds) : 1;
+  const ringDashOffset = RING_CIRCUMFERENCE * (1 - waitRatio);
 
   const canComplete = useMemo(() => {
     if (!record) return false;
@@ -329,38 +324,46 @@ export function InterventionPanel({
             <GroupBadge group={record.group} />
           </div>
           <h1 className="mt-3 text-title-1-semibold tracking-tight text-text-primary">
-            第 {sessionNumber} 节干预 · {theme}
+            {isGroup1 ? `第 ${sessionNumber} 节 · ${theme}` : `第 ${sessionNumber} 节干预`}
           </h1>
           <p className="mt-1.5 text-body-regular text-text-secondary">
-            完成后请立即返回本页确认完成，紧接着完成本节节后测量。
+            {isGroup1
+              ? "请先阅读下方本节主题指导语与操作要点，再点击「开始本节干预」前往绘画系统。"
+              : "完成后请立即返回本页确认完成，紧接着完成本节节后测量。"}
           </p>
         </section>
 
-        {/* G1 & G2: 2-Step Visual Flow */}
-        {isGroup1 || isGroup2 ? (
+        {/* G1: Dedicated Remote Intervention Flow (Guide -> Account -> Notes -> Start -> Complete) */}
+        {isGroup1 ? (
+          <Group1InterventionView
+            sessionNumber={sessionNumber}
+            theraissistAccount={record.theraissistAccount ?? null}
+            externalUrl={record.externalUrl}
+            stepOneDone={stepOneDone}
+            clickingExternal={clickingExternal}
+            canComplete={canComplete}
+            onOpenExternal={() => void handleOpenExternal()}
+            onRequestComplete={() => setConfirmOpen(true)}
+          />
+        ) : null}
+
+        {/* G2: 2-Step Qingxin Flow (No drawing theme, no G1 account/notes) */}
+        {isGroup2 ? (
           <div className="space-y-5">
             {/* Editorial Instruction Card */}
             <section className="rounded-2xl border border-separator-border bg-background-primary-default p-6 shadow-xs sm:p-8">
               <div className="mb-4 flex items-center gap-3">
                 <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-separator-border bg-background-secondary-default text-foreground-icon-primary">
-                  {isGroup1 ? (
-                    <RiPaletteLine className="size-5" aria-hidden />
-                  ) : (
-                    <RiChatSmile3Line className="size-5" aria-hidden />
-                  )}
+                  <RiChatSmile3Line className="size-5" aria-hidden />
                 </span>
                 <h2 className="text-title-3-semibold text-text-primary">
-                  {isGroup1
-                    ? "TherAIssist 绘画与对话指引"
-                    : "倾心对话平台指引"}
+                  倾心对话平台指引
                 </h2>
               </div>
 
               <div className="rounded-xl border border-separator-border bg-background-secondary-default/70 p-5 sm:p-6">
                 <p className="text-body-regular leading-relaxed text-text-primary">
-                  {isGroup1
-                    ? GROUP1_INSTRUCTION
-                    : `请在新窗口中登录倾心对话平台，围绕本次主题「${theme}」完成对话，结束后返回本页确认完成。`}
+                  请在新窗口中进入倾心对话平台，凭您的实验编号登录后完成本次对话，结束后返回本页确认完成。
                 </p>
               </div>
             </section>
@@ -398,9 +401,7 @@ export function InterventionPanel({
                     ) : null}
                   </div>
                   <h3 className="text-title-3-semibold text-text-primary">
-                    {isGroup1
-                      ? "打开 TherAIssist 平台"
-                      : "打开倾心对话平台"}
+                    打开倾心对话平台
                   </h3>
                   <p className="text-body-regular text-text-secondary">
                     点击下方按钮在新窗口中完成本节干预任务。
@@ -414,13 +415,7 @@ export function InterventionPanel({
                   onClick={() => void handleOpenExternal()}
                   className="h-11 w-full rounded-xl text-body-semibold"
                 >
-                  {isGroup1
-                    ? stepOneDone
-                      ? "重新打开 TherAIssist"
-                      : "打开 TherAIssist"
-                    : stepOneDone
-                      ? "重新打开倾心平台"
-                      : "打开倾心平台"}
+                  {stepOneDone ? "重新打开倾心平台" : "打开倾心平台"}
                 </Button>
               </section>
 
@@ -492,7 +487,11 @@ export function InterventionPanel({
                   viewBox="0 0 200 200"
                   className="size-full -rotate-90"
                   role="img"
-                  aria-label={`20 分钟安静休息倒计时，剩余 ${formatMmSs(referenceRemaining)}`}
+                  aria-label={
+                    minWaitSeconds > 0
+                      ? `安静休息倒计时，剩余 ${formatMmSs(remainingMinWait)}`
+                      : `测试模式免等待，已休息 ${formatMmSs(elapsedSeconds)}`
+                  }
                 >
                   <circle
                     cx="100"
@@ -517,22 +516,34 @@ export function InterventionPanel({
 
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
                   <span className="text-caption-1-medium text-text-secondary">
-                    剩余参考时间
+                    {minWaitSeconds > 0 ? "剩余等待时间" : "测试模式 · 免等待"}
                   </span>
                   <span className="mt-1 text-display-3-semibold text-text-primary tabular-nums">
-                    {formatMmSs(referenceRemaining)}
+                    {minWaitSeconds > 0
+                      ? formatMmSs(remainingMinWait)
+                      : formatMmSs(elapsedSeconds)}
                   </span>
                   <span className="mt-1.5 text-body-2-medium text-text-tertiary tabular-nums">
-                    已休息 {formatMmSs(elapsedSeconds)}
+                    {minWaitSeconds > 0
+                      ? `已休息 ${formatMmSs(elapsedSeconds)}`
+                      : "已休息时长"}
                   </span>
                 </div>
               </div>
 
-              {remainingMinWait > 0 ? (
+              {minWaitSeconds === 0 ? (
+                <p className="mb-5 text-body-2-medium text-text-secondary">
+                  当前配置最短等待为 0 秒（测试模式），可直接点击完成。
+                </p>
+              ) : remainingMinWait > 0 ? (
                 <p className="mb-5 text-body-2-medium text-text-secondary tabular-nums">
                   还需安静休息 {formatMmSs(remainingMinWait)} 后即可点击完成。
                 </p>
-              ) : null}
+              ) : (
+                <p className="mb-5 text-body-2-medium text-status-lime-text">
+                  已达到规定安静休息时长，现在可以点击完成。
+                </p>
+              )}
 
               <Button
                 variant="primary"
@@ -571,7 +582,7 @@ export function InterventionPanel({
         title="确认已完成本次干预？"
         description={
           isGroup1
-            ? "请确认您已在 TherAIssist 中保存作品并退出登录。确认后系统将立即进入本节节后测量，且不可撤销。"
+            ? "请确认您已在绘画系统中保存满意的生成图并点击「结束对话」。确认后系统将立即进入本节节后测量，且不可撤销。"
             : isGroup2
               ? "请确认您已在倾心对话平台完成本次对话。确认后系统将立即进入本节节后测量，且不可撤销。"
               : "确认后系统将记录本次安静休息完成时间并立即进入本节节后测量，且不可撤销。"

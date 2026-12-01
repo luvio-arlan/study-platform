@@ -54,6 +54,7 @@ export interface InterventionEnterResponse {
   enteredAtShanghai: string;
   externalClickedAt: string | null;
   externalUrl: string | null;
+  theraissistAccount: string | null;
   group3MinWaitSeconds: number;
   participant?: ParticipantIdentity;
 }

@@ -120,8 +120,8 @@ export function QuestionnaireForm({
 
   const stepLabel = useMemo(() => {
     if (!stepType) return "未知问卷";
-    return getStepLabel(stepType, sessionNumber);
-  }, [stepType, sessionNumber]);
+    return getStepLabel(stepType, sessionNumber, participant?.group);
+  }, [stepType, sessionNumber, participant?.group]);
 
   const participantId = participant?.id ?? null;
   const draftKey =

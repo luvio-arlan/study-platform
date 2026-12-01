@@ -1,4 +1,4 @@
-import { getSessionTheme, type SessionNumber } from "./scales";
+import { getSessionTheme, type SessionNumber, type StudyGroup } from "./scales";
 
 export type StepType =
   | "BASELINE"
@@ -111,6 +111,7 @@ export interface ComputeProgressInput {
   now: Date | string;
   submissions: readonly SubmissionRecordInput[];
   interventions: readonly InterventionRecordInput[];
+  group?: StudyGroup;
   config?: Partial<TimingConfig>;
 }
 
@@ -215,7 +216,9 @@ export function buildStepKey(
 export function getStepLabel(
   type: StepType,
   sessionNumber: number | null,
+  group?: StudyGroup,
 ): string {
+  const showTheme = !group || group === "G1";
   switch (type) {
     case "BASELINE":
       return "基线测量";
@@ -224,16 +227,19 @@ export function getStepLabel(
     case "FOLLOW_UP":
       return "随访测量";
     case "SESSION_PRE": {
+      if (!showTheme) return `第 ${sessionNumber} 节 · 节前测量`;
       const theme =
         sessionNumber !== null ? getSessionTheme(sessionNumber) : "";
       return `第 ${sessionNumber} 节（${theme}）· 节前测量`;
     }
     case "INTERVENTION": {
+      if (!showTheme) return `第 ${sessionNumber} 节 · 干预`;
       const theme =
         sessionNumber !== null ? getSessionTheme(sessionNumber) : "";
       return `第 ${sessionNumber} 节（${theme}）· 干预`;
     }
     case "SESSION_POST": {
+      if (!showTheme) return `第 ${sessionNumber} 节 · 节后测量`;
       const theme =
         sessionNumber !== null ? getSessionTheme(sessionNumber) : "";
       return `第 ${sessionNumber} 节（${theme}）· 节后测量`;
@@ -465,7 +471,7 @@ export function computeParticipantProgress(
   for (const descriptor of orderedDescriptors) {
     const { type, sessionNumber } = descriptor;
     const key = buildStepKey(type, sessionNumber);
-    const label = getStepLabel(type, sessionNumber);
+    const label = getStepLabel(type, sessionNumber, input.group);
 
     let activeRecordId: string | null = null;
     let completedAt: Date | null = null;

@@ -289,7 +289,7 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
         <div className="space-y-4 p-6">
           <div className="grid gap-4 sm:grid-cols-2">
             <Input label="组 1 干预地址（TherAIssist）" size="small" value={group1Url} onChange={setGroup1Url} type="url" placeholder="https://theraissist.art:6006/#/login" />
-            <Input label="组 2 干预地址（倾心平台）" size="small" value={group2Url} onChange={setGroup2Url} type="url" placeholder="https://qing.echoxai.net/login" />
+            <Input label="组 2 干预地址（倾心平台）" size="small" value={group2Url} onChange={setGroup2Url} type="url" placeholder="https://qing.echoxai.net/study" hint="建议使用被试快捷入口 https://qing.echoxai.net/study" />
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
             <Input label="时序异常阈值（分钟）" size="small" value={anomalyThresholdMinutes} onChange={setAnomalyThresholdMinutes} inputMode="numeric" hint="默认 10 分钟" />

@@ -121,6 +121,7 @@ function participantProgress(participant: OverviewParticipant, config: PlatformC
     now,
     submissions: participant.questionnaireSubmissions.map((record) => ({ ...record, stepType: record.type })),
     interventions: participant.interventionRecords,
+    group: participant.group,
     config,
   });
 }
@@ -258,7 +259,17 @@ export function enterIntervention(sessionNumber: number) {
     const record = pending ?? await tx.interventionRecord.create({
       data: { participantId: participant.id, sessionNumber, enteredAt: now, attemptNumber: nextAttemptNumber(attempts) },
     });
-    const urls = { G1: config.group1Url, G2: config.group2Url, G3: null };
+    const buildGroup2Url = (baseUrl: string) => {
+      try {
+        const parsed = new URL(baseUrl);
+        parsed.searchParams.set("code", participant.code);
+        parsed.searchParams.set("session", String(sessionNumber));
+        return parsed.toString();
+      } catch {
+        return baseUrl;
+      }
+    };
+    const urls = { G1: config.group1Url, G2: buildGroup2Url(config.group2Url), G3: null };
     return {
       recordId: record.id,
       sessionNumber,
@@ -267,6 +278,7 @@ export function enterIntervention(sessionNumber: number) {
       enteredAtShanghai: formatShanghaiTime(record.enteredAt),
       externalClickedAt: record.externalClickedAt ? formatShanghaiIso(record.externalClickedAt) : null,
       externalUrl: urls[participant.group],
+      theraissistAccount: participant.group === "G1" ? participant.theraissistAccount : null,
       group3MinWaitSeconds: config.group3MinWaitSeconds,
       participant: participantIdentity(participant),
     };
@@ -308,6 +320,7 @@ const adminParticipantSelect = {
   batchId: true,
   batch: { select: { code: true, name: true } },
   isActive: true,
+  theraissistAccount: true,
   notes: true,
   activeSessionLastSeenAt: true,
 } satisfies Prisma.ParticipantSelect;
@@ -319,6 +332,7 @@ function adminParticipantFields(participant: AdminParticipant) {
     ...participantIdentity(participant),
     batchId: participant.batchId,
     isActive: participant.isActive,
+    theraissistAccount: participant.theraissistAccount,
     notes: participant.notes,
     activeSessionLastSeenAt: participant.activeSessionLastSeenAt ? formatShanghaiIso(participant.activeSessionLastSeenAt) : null,
     activeSessionLastSeenShanghai: participant.activeSessionLastSeenAt ? formatShanghaiTime(participant.activeSessionLastSeenAt) : null,
@@ -394,6 +408,7 @@ export async function buildAdminOverview(filters: {
         group,
         OR: search ? [
           { code: { contains: search, mode: "insensitive" } },
+          { theraissistAccount: { contains: search, mode: "insensitive" } },
           { notes: { contains: search, mode: "insensitive" } },
         ] : undefined,
       },
@@ -438,11 +453,19 @@ export async function loadAdminOverviewForSsr(filters: Parameters<typeof buildAd
   return toJsonSafe(await buildAdminOverview(filters));
 }
 
-export function createParticipants(batchId: string, items: { code: string; group: ParticipantGroup; notes?: string }[]) {
+export function createParticipants(
+  batchId: string,
+  items: { code: string; group: ParticipantGroup; theraissistAccount?: string | null; notes?: string }[],
+) {
   return db.$transaction(async (tx) => {
     await tx.batch.findUniqueOrThrow({ where: { id: batchId }, select: { id: true } });
     const created = await tx.participant.createManyAndReturn({
-      data: items.map((item) => ({ ...item, code: item.code.trim().toUpperCase(), batchId })),
+      data: items.map((item) => ({
+        ...item,
+        code: item.code.trim().toUpperCase(),
+        theraissistAccount: item.group === "G1" ? (item.theraissistAccount?.trim() || null) : null,
+        batchId,
+      })),
       skipDuplicates: true,
       select: adminParticipantSelect,
     });
@@ -467,14 +490,22 @@ export async function updateParticipant(id: string, changes: {
   isActive?: boolean;
   batchId?: string;
   group?: ParticipantGroup;
+  theraissistAccount?: string | null;
   notes?: string;
   releaseSession?: boolean;
 }) {
-  const { releaseSession, ...fields } = changes;
+  const { releaseSession, theraissistAccount, ...fields } = changes;
+  const normalizedAccount =
+    theraissistAccount === undefined
+      ? undefined
+      : fields.group && fields.group !== "G1"
+        ? null
+        : theraissistAccount?.trim() || null;
   const participant = await db.participant.update({
     where: { id },
     data: {
       ...fields,
+      ...(normalizedAccount !== undefined ? { theraissistAccount: normalizedAccount } : {}),
       ...(releaseSession || fields.isActive === false ? { activeSessionToken: null, activeSessionLastSeenAt: null } : {}),
     },
     select: adminParticipantSelect,

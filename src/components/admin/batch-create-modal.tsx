@@ -51,6 +51,8 @@ export function BatchCreateModal({
   // Lines mode input
   const [linesText, setLinesText] = useState("");
   const [notes, setNotes] = useState("");
+  const [theraissistPrefix, setTheraissistPrefix] = useState("37IE_user_");
+  const [theraissistStartNum, setTheraissistStartNum] = useState("");
   const [creating, setCreating] = useState(false);
 
   const effectiveBatchId = batchId || defaultBatchId;
@@ -127,9 +129,19 @@ export function BatchCreateModal({
     setCreating(true);
     try {
       const trimmedNotes = notes.trim();
-      const items = newCodes.map((code) => ({
+      const trimmedAccountPrefix = theraissistPrefix.trim();
+      const parsedAccountStart =
+        group === "G1" &&
+        trimmedAccountPrefix &&
+        /^\d+$/.test(theraissistStartNum.trim())
+          ? Number(theraissistStartNum.trim())
+          : null;
+      const items = newCodes.map((code, idx) => ({
         code,
         group,
+        ...(parsedAccountStart !== null
+          ? { theraissistAccount: `${trimmedAccountPrefix}${parsedAccountStart + idx}` }
+          : {}),
         ...(trimmedNotes ? { notes: trimmedNotes } : {}),
       }));
 
@@ -297,6 +309,26 @@ export function BatchCreateModal({
                 rows={4}
               />
             )}
+
+            {group === "G1" ? (
+              <div className="grid gap-3.5 rounded-2xl border border-separator-border bg-background-secondary-default/55 p-3.5 sm:grid-cols-2">
+                <Input
+                  label="TherAIssist 账号前缀（组 1 专属）"
+                  size="small"
+                  value={theraissistPrefix}
+                  onChange={setTheraissistPrefix}
+                  placeholder="37IE_user_"
+                />
+                <Input
+                  label="账号起始序号（可选，留空则稍后手动填）"
+                  size="small"
+                  value={theraissistStartNum}
+                  onChange={setTheraissistStartNum}
+                  inputMode="numeric"
+                  placeholder="例如：1（将按序生成 37IE_user_1…）"
+                />
+              </div>
+            ) : null}
 
             {/* Live Collision Check & Sample Preview */}
             <div className="space-y-2.5 rounded-2xl border border-separator-border bg-background-secondary-default px-4 py-3.5">

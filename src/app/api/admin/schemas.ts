@@ -22,6 +22,7 @@ export const participantBatch = z.object({
   items: z.array(z.object({
     code: code.pipe(z.string().regex(/^G[123]-[A-Z0-9]+$/)),
     group,
+    theraissistAccount: z.string().trim().max(64).nullable().optional(),
     notes: z.string().optional(),
   }).refine((item) => item.code.startsWith(`${item.group}-`), {
     path: ["code"], message: "编号前缀必须与组别一致",
@@ -36,6 +37,7 @@ export const participantUpdate = z.object({
   isActive: z.boolean().optional(),
   batchId: text.optional(),
   group: group.optional(),
+  theraissistAccount: z.string().trim().max(64).nullable().optional(),
   notes: z.string().optional(),
   releaseSession: z.boolean().optional(),
 });

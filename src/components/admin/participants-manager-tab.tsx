@@ -73,6 +73,7 @@ export function ParticipantsManagerTab({
   const [batchDisableOpen, setBatchDisableOpen] = useState(false);
   const [notesTarget, setNotesTarget] = useState<AdminParticipantRow | null>(null);
   const [notesDraft, setNotesDraft] = useState("");
+  const [theraissistDraft, setTheraissistDraft] = useState("");
   const [savingNotes, setSavingNotes] = useState(false);
 
   const existingCodes = useMemo(
@@ -84,7 +85,12 @@ export function ParticipantsManagerTab({
     return participants.filter((row) => {
       if (batchFilter !== "ALL" && row.batchId !== batchFilter) return false;
       if (groupFilter !== "ALL" && row.group !== groupFilter) return false;
-      if (q && !row.code.toLowerCase().includes(q) && !(row.notes ?? "").toLowerCase().includes(q)) {
+      if (
+        q &&
+        !row.code.toLowerCase().includes(q) &&
+        !(row.theraissistAccount ?? "").toLowerCase().includes(q) &&
+        !(row.notes ?? "").toLowerCase().includes(q)
+      ) {
         return false;
       }
       const deletable = canDeleteParticipant(row);
@@ -247,22 +253,28 @@ export function ParticipantsManagerTab({
     if (!notesTarget) return;
     setSavingNotes(true);
     try {
+      const payloadBody: { notes: string; theraissistAccount?: string | null } = {
+        notes: notesDraft.trim(),
+      };
+      if (notesTarget.group === "G1") {
+        payloadBody.theraissistAccount = theraissistDraft.trim() || null;
+      }
       const res = await fetch(`/api/admin/participants/${notesTarget.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
-        body: JSON.stringify({ notes: notesDraft.trim() }),
+        body: JSON.stringify(payloadBody),
       });
       const payload = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        toast.error("更新备注失败", { description: payload.error || "请稍后重试。" });
+        toast.error("保存失败", { description: payload.error || "请稍后重试。" });
         return;
       }
-      toast.success(`已更新 ${notesTarget.code} 的备注`);
+      toast.success(`已更新 ${notesTarget.code} 的编号信息`);
       await onRefresh();
       close();
     } catch {
-      toast.error("网络异常，保存备注失败");
+      toast.error("网络异常，保存失败");
     } finally {
       setSavingNotes(false);
     }
@@ -389,7 +401,16 @@ export function ParticipantsManagerTab({
                           </span>
                         </div>
                       </td>
-                      <td><GroupBadge group={row.group} size="sm" /></td>
+                      <td>
+                        <div className="flex flex-col items-start gap-1">
+                          <GroupBadge group={row.group} size="sm" />
+                          {row.group === "G1" ? (
+                            <span className="font-mono text-caption-1-regular text-text-secondary">
+                              {row.theraissistAccount || "未分配绘画账号"}
+                            </span>
+                          ) : null}
+                        </div>
+                      </td>
                       <td className="text-body-2-medium text-text-secondary">{row.batchName}</td>
                       <td>
                         <Switch size="sm" isSelected={row.isActive} isDisabled={busyId === row.id} onChange={(next) => void handleToggleActive(row, next)}>
@@ -414,12 +435,16 @@ export function ParticipantsManagerTab({
                                 variant="ghost"
                                 size="small"
                                 icon={RiEditLine}
-                                aria-label={`编辑 ${row.code} 的备注`}
-                                onClick={() => { setNotesTarget(row); setNotesDraft(row.notes ?? ""); }}
+                                aria-label={`编辑 ${row.code}`}
+                                onClick={() => {
+                                  setNotesTarget(row);
+                                  setNotesDraft(row.notes ?? "");
+                                  setTheraissistDraft(row.theraissistAccount ?? "");
+                                }}
                                 className="transition-opacity focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/row:opacity-100"
                               />
                             </Focusable>
-                            <Tooltip>编辑备注</Tooltip>
+                            <Tooltip>{row.group === "G1" ? "编辑绘画账号与备注" : "编辑备注"}</Tooltip>
                           </TooltipTrigger>
                         </div>
                       </td>
@@ -496,13 +521,38 @@ export function ParticipantsManagerTab({
       <Modal size="sm" isOpen={Boolean(notesTarget)} onOpenChange={(open) => { if (!open) setNotesTarget(null); }}>
         {({ close }) => (
           <>
-            <ModalHeader title={`编辑备注 · ${notesTarget?.code ?? ""}`} description="备注仅主试管理端可见，不影响被试登录与施测流程。" closeLabel="关闭弹窗" />
-            <ModalBody className="py-2">
-              <Input label="备注内容" size="small" placeholder="输入备注，留空表示清除" value={notesDraft} onChange={setNotesDraft} autoFocus />
+            <ModalHeader
+              title={notesTarget?.group === "G1" ? `编辑编号信息 · ${notesTarget?.code ?? ""}` : `编辑备注 · ${notesTarget?.code ?? ""}`}
+              description={
+                notesTarget?.group === "G1"
+                  ? "TherAIssist 账号将在组 1 被试干预页直接展示；备注仅主试管理端可见。"
+                  : "备注仅主试管理端可见，不影响被试登录与施测流程。"
+              }
+              closeLabel="关闭弹窗"
+            />
+            <ModalBody className="space-y-4 py-2">
+              {notesTarget?.group === "G1" ? (
+                <Input
+                  label="TherAIssist 账号"
+                  size="small"
+                  placeholder="例如：37IE_user_1（留空表示暂未分配）"
+                  value={theraissistDraft}
+                  onChange={setTheraissistDraft}
+                  autoFocus
+                />
+              ) : null}
+              <Input
+                label="备注内容"
+                size="small"
+                placeholder="输入备注，留空表示清除"
+                value={notesDraft}
+                onChange={setNotesDraft}
+                autoFocus={notesTarget?.group !== "G1"}
+              />
             </ModalBody>
             <ModalFooter>
               <Button variant="secondary" disabled={savingNotes} onClick={close}>取消</Button>
-              <Button variant="primary" disabled={savingNotes} onClick={() => void handleSaveNotes(close)}>{savingNotes ? "保存中…" : "保存备注"}</Button>
+              <Button variant="primary" disabled={savingNotes} onClick={() => void handleSaveNotes(close)}>{savingNotes ? "保存中…" : "保存"}</Button>
             </ModalFooter>
           </>
         )}

@@ -121,6 +121,7 @@ export interface AdminParticipantRow {
   batchCode: string;
   batchName: string;
   isActive: boolean;
+  theraissistAccount?: string | null;
   notes: string | null;
   recordCount?: number;
   canDelete?: boolean;

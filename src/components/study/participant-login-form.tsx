@@ -223,7 +223,7 @@ export function ParticipantLoginCard({
           isDisabled={submitting}
           isInvalid={Boolean(error)}
           fieldClassName="h-12 rounded-xl px-3.5"
-          inputClassName="text-headline-semibold tracking-wider uppercase placeholder:font-normal placeholder:tracking-normal placeholder:normal-case"
+          inputClassName="text-headline-semibold tracking-wider placeholder:font-normal placeholder:tracking-normal"
           autoComplete="off"
           spellCheck={false}
           autoFocus={autoFocus}
