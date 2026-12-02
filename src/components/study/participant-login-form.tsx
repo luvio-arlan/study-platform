@@ -51,6 +51,7 @@ export function ParticipantLoginCard({
   const [error, setError] = useState<LoginErrorState | null>(null);
 
   useEffect(() => {
+    router.prefetch("/consent");
     router.prefetch("/progress");
   }, [router]);
 
@@ -100,6 +101,7 @@ export function ParticipantLoginCard({
 
       const payload = (await res.json().catch(() => ({}))) as {
         error?: string;
+        requiresConsent?: boolean;
       };
 
       if (!res.ok) {
@@ -133,7 +135,7 @@ export function ParticipantLoginCard({
       if (onSuccess) {
         onSuccess();
       } else {
-        router.push("/progress");
+        router.push(payload.requiresConsent ? "/consent" : "/progress");
         router.refresh();
       }
     } catch {

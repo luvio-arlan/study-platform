@@ -16,7 +16,7 @@ const EXPORT_FIELD_NOTES: ExportFieldNotes = {
   theraissistAccount:
     "participants[*].theraissistAccount 为管理端给组 1（G1）被试配置的 TherAIssist 绘画系统登录账号，用于与 TherAIssist 后台记录对齐；非组 1 或未配置时为 null。",
   consent:
-    "participants[*].consent 记录被试对知情同意说明书的勾选同意状态与服务端时间戳（consented、consentedAtShanghai、consentedAtIso；未勾选时时间字段为空字符串）。",
+    "根据伦理委员会「签字同意部分不存入研究数据」要求，知情同意书电子签署记录与问卷/干预研究数据分表独立存储，不在本文件中合并；请通过管理端「知情同意签署记录（独立导出）」获取（含被试编号、签署时间、同意书版本号）。",
 };
 
 /**
@@ -66,10 +66,6 @@ export function buildExportJsonObject(
         config: timingConfig,
       });
 
-      const consentedAtShanghai = formatShanghaiTime(p.consentedAt);
-      const consentedAtIso = formatShanghaiIso(p.consentedAt);
-      const consented = Boolean(consentedAtIso);
-
       return {
         id: p.id,
         code: p.code,
@@ -79,11 +75,6 @@ export function buildExportJsonObject(
         batchName: batch?.name ?? "",
         isActive: p.isActive,
         theraissistAccount: p.theraissistAccount ?? null,
-        consent: {
-          consented,
-          consentedAtShanghai,
-          consentedAtIso,
-        },
         overallStatus: progress.overallStatus,
         completedCoreSteps: progress.completedCoreSteps,
         totalCoreSteps: progress.totalCoreSteps,

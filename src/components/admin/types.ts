@@ -66,6 +66,7 @@ export interface AdminBatchRecord {
   followUpOpenAt: string | null;
   followUpOpenAtShanghai?: string | null;
   isDefault: boolean;
+  requireOnlineConsent: boolean;
   participantCount?: number;
 }
 
@@ -147,6 +148,7 @@ export interface BatchDeleteBlockedEntry {
   code: string;
   submissionCount: number;
   interventionCount: number;
+  consentCount?: number;
   reason: string;
 }
 

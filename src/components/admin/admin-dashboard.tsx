@@ -12,6 +12,7 @@ import {
   RiErrorWarningFill,
   RiFileCodeLine,
   RiFileExcel2Line,
+  RiFileShield2Line,
   RiGroupLine,
   RiLogoutBoxRLine,
   RiPulseLine,
@@ -23,6 +24,7 @@ import { ThemeToggle } from "@/components/application/theme/theme-toggle";
 import { Button } from "@/components/base/buttons/button";
 import {
   Dropdown,
+  DropdownDivider,
   DropdownGroup,
   DropdownPopover,
   DropdownTrigger,
@@ -124,15 +126,29 @@ function SpinningRefreshIcon({ className }: { className?: string }) {
   return <RiRefreshLine className={cx(className, "animate-spin")} aria-hidden />;
 }
 
-const EXPORT_ITEMS: ReadonlyArray<{
-  format: "summary-csv" | "details-csv" | "json";
+type ExportFormat =
+  | "summary-csv"
+  | "details-csv"
+  | "json"
+  | "consent-csv"
+  | "consent-json";
+
+interface ExportMenuItem {
+  format: ExportFormat;
   title: string;
   caption: string;
   icon: typeof RiFileExcel2Line;
-}> = [
+}
+
+const RESEARCH_EXPORT_ITEMS: readonly ExportMenuItem[] = [
   { format: "summary-csv", title: "汇总 CSV", caption: "每位被试一行，含各阶段量表得分与时序摘要", icon: RiFileExcel2Line },
   { format: "details-csv", title: "明细 CSV", caption: "逐条问卷与干预原始作答（含作废审计记录）", icon: RiDownload2Line },
   { format: "json", title: "完整 JSON", caption: "完整结构化数据与当前平台参数快照", icon: RiFileCodeLine },
+];
+
+const CONSENT_EXPORT_ITEMS: readonly ExportMenuItem[] = [
+  { format: "consent-csv", title: "签署记录 CSV", caption: "编号＋签署时间＋版本号，独立于问卷数据", icon: RiFileShield2Line },
+  { format: "consent-json", title: "签署记录 JSON", caption: "独立结构化签署审计记录", icon: RiFileCodeLine },
 ];
 
 export interface AdminDashboardProps {
@@ -304,7 +320,7 @@ export function AdminDashboard({ initialData }: AdminDashboardProps) {
     setOnlyAnomalies(false);
   };
 
-  const buildExportUrl = (format: "summary-csv" | "details-csv" | "json") => {
+  const buildExportUrl = (format: ExportFormat) => {
     const params = new URLSearchParams({ format });
     if (overviewBatchId !== "ALL") params.set("batchId", overviewBatchId);
     return `/api/admin/export?${params.toString()}`;
@@ -370,9 +386,30 @@ export function AdminDashboard({ initialData }: AdminDashboardProps) {
                 <span className="hidden sm:inline">导出数据</span>
                 <RiArrowDownSLine className={cx("size-4 text-text-tertiary transition-transform duration-200", exportOpen && "rotate-180")} aria-hidden />
               </DropdownTrigger>
-              <DropdownPopover aria-label="数据导出格式" placement="bottom end" variant="compact" className="w-64">
-                <DropdownGroup label={`导出范围：${scopeLabel}`}>
-                  {EXPORT_ITEMS.map(({ format, title, caption, icon: ItemIcon }) => (
+              <DropdownPopover aria-label="数据导出格式" placement="bottom end" variant="compact" className="w-72">
+                <p className="px-2 pt-1 text-caption-1-medium text-text-tertiary">
+                  导出范围：{scopeLabel}
+                </p>
+                <DropdownGroup label="研究数据导出（不含签署记录）">
+                  {RESEARCH_EXPORT_ITEMS.map(({ format, title, caption, icon: ItemIcon }) => (
+                    <a
+                      key={format}
+                      href={buildExportUrl(format)}
+                      download
+                      onClick={() => setExportOpen(false)}
+                      className="flex items-start gap-2.5 rounded-2lg px-2.5 py-2 outline-none transition-colors hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus-ring"
+                    >
+                      <ItemIcon className="mt-0.5 size-4 shrink-0 text-foreground-icon-secondary" aria-hidden />
+                      <span className="min-w-0">
+                        <span className="block text-body-medium text-text-primary">{title}</span>
+                        <span className="block text-caption-1-regular text-text-tertiary">{caption}</span>
+                      </span>
+                    </a>
+                  ))}
+                </DropdownGroup>
+                <DropdownDivider />
+                <DropdownGroup label="知情同意签署记录（独立导出）">
+                  {CONSENT_EXPORT_ITEMS.map(({ format, title, caption, icon: ItemIcon }) => (
                     <a
                       key={format}
                       href={buildExportUrl(format)}
@@ -472,7 +509,7 @@ export function AdminDashboard({ initialData }: AdminDashboardProps) {
 
             <TabPanel id="config" className="pt-2">
               <ConfigBatchesTab
-                key={`${config.group1Url}-${config.group2Url}-${config.anomalyThresholdMinutes}-${config.anomalyMode}-${config.group3MinWaitSeconds}-${batches.map((b) => `${b.id}:${b.sessionOrder.join(",")}:${b.followUpOpenAt ?? ""}:${b.isDefault}`).join("|")}`}
+                key={`${config.group1Url}-${config.group2Url}-${config.anomalyThresholdMinutes}-${config.anomalyMode}-${config.group3MinWaitSeconds}-${batches.map((b) => `${b.id}:${b.sessionOrder.join(",")}:${b.followUpOpenAt ?? ""}:${b.isDefault}:${b.requireOnlineConsent}`).join("|")}`}
                 config={config}
                 batches={batches}
                 onRefresh={() => fetchOverview(true)}

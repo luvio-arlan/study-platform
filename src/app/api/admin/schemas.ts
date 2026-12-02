@@ -62,11 +62,12 @@ export const batchCreate = z.object({
   sessionOrder,
   followUpOpenAt: followUpOpenAt.optional(),
   isDefault: z.boolean().optional(),
+  requireOnlineConsent: z.boolean().optional(),
 });
 
 export const batchUpdate = batchCreate.omit({ code: true }).partial();
 
 export const exportQuery = z.object({
-  format: z.enum(["summary-csv", "details-csv", "json"]),
+  format: z.enum(["summary-csv", "details-csv", "json", "consent-csv", "consent-json"]),
   batchId: text.optional(),
 });

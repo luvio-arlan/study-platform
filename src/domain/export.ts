@@ -1,4 +1,12 @@
 export {
+  buildConsentCsv,
+  buildConsentJson,
+  buildConsentJsonObject,
+  type ExportConsentDataset,
+  type ExportConsentJsonPayload,
+  type ExportConsentRecord,
+} from "./export-consent";
+export {
   UTF8_BOM,
   buildCsvDocument,
   buildCsvRow,

@@ -28,6 +28,7 @@ export interface StudyProgressResponse {
   participant: ParticipantIdentity;
   config: PublicPlatformConfig;
   progress: ParticipantProgress;
+  consentRequired?: boolean;
 }
 
 export interface QuestionnaireOpenResponse {

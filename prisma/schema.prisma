@@ -38,15 +38,16 @@ model PlatformConfig {
 }
 
 model Batch {
-  id             String        @id @default(cuid())
-  code           String        @unique
-  name           String
-  sessionOrder   Int[]
-  followUpOpenAt DateTime?     @db.Timestamptz(3)
-  isDefault      Boolean       @default(false)
-  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
-  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
-  participants   Participant[]
+  id                   String        @id @default(cuid())
+  code                 String        @unique
+  name                 String
+  sessionOrder         Int[]
+  followUpOpenAt       DateTime?     @db.Timestamptz(3)
+  isDefault            Boolean       @default(false)
+  requireOnlineConsent Boolean       @default(true)
+  createdAt            DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime      @updatedAt @db.Timestamptz(3)
+  participants         Participant[]
 }
 
 model Participant {
@@ -58,7 +59,6 @@ model Participant {
   isActive                 Boolean                   @default(true)
   theraissistAccount       String?
   notes                    String                    @default("")
-  consentedAt              DateTime?                 @db.Timestamptz(3)
   activeSessionToken       String?
   activeSessionLastSeenAt  DateTime?                 @db.Timestamptz(3)
   createdAt                DateTime                  @default(now()) @db.Timestamptz(3)
@@ -68,6 +68,16 @@ model Participant {
 
   @@index([batchId, group, code])
   @@index([activeSessionLastSeenAt])
+}
+
+model ConsentRecord {
+  id              String   @id @default(cuid())
+  participantCode String   @unique
+  consentVersion  String
+  signedAt        DateTime @db.Timestamptz(3)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([signedAt])
 }
 
 model QuestionnaireSubmission {

@@ -26,6 +26,7 @@ import {
   hasAdminSession,
   refreshParticipantSession,
 } from "./auth";
+import { assertParticipantConsented, isConsentRequiredForParticipant } from "./consent-service";
 import { db } from "./db";
 import { HttpError } from "./http";
 
@@ -163,10 +164,11 @@ async function withParticipantStudy<T>(work: (context: StudyContext) => T | Prom
 }
 
 export function loadParticipantProgress() {
-  return withParticipantStudy(({ participant, config, progress }) => ({
+  return withParticipantStudy(async ({ tx, participant, config, progress }) => ({
     participant: participantIdentity(participant),
     config: configValues(config),
     progress,
+    consentRequired: await isConsentRequiredForParticipant(participant, tx),
   }));
 }
 
@@ -197,6 +199,7 @@ function questionnaireAttempt({ participant, progress }: StudyContext, step: Que
 export function openQuestionnaire(step: QuestionnaireStep) {
   return withParticipantStudy(async (context) => {
     const { tx, participant, now } = context;
+    await assertParticipantConsented(participant, tx);
     const { attempts, draft, type, sessionNumber } = questionnaireAttempt(context, step, "OPEN");
     const submission = draft ?? await tx.questionnaireSubmission.create({
       data: { participantId: participant.id, type, sessionNumber, openedAt: now, attemptNumber: nextAttemptNumber(attempts) },
@@ -215,6 +218,7 @@ export function openQuestionnaire(step: QuestionnaireStep) {
 export function submitQuestionnaire(step: QuestionnaireStep & { answers: unknown }) {
   return withParticipantStudy(async (context) => {
     const { tx, participant, now } = context;
+    await assertParticipantConsented(participant, tx);
     const { attempts, draft, type, sessionNumber } = questionnaireAttempt(context, step, "SUBMIT");
     const isShort = type === "SESSION_PRE" || type === "SESSION_POST";
     const validation = isShort ? validateShortAnswers(step.answers) : validateLongAnswers(step.answers);
@@ -255,6 +259,7 @@ function interventionAttempt(context: StudyContext, sessionNumber: number, actio
 export function enterIntervention(sessionNumber: number) {
   return withParticipantStudy(async (context) => {
     const { tx, participant, config, now } = context;
+    await assertParticipantConsented(participant, tx);
     const { attempts, pending } = interventionAttempt(context, sessionNumber, "OPEN");
     const record = pending ?? await tx.interventionRecord.create({
       data: { participantId: participant.id, sessionNumber, enteredAt: now, attemptNumber: nextAttemptNumber(attempts) },
@@ -288,6 +293,7 @@ export function enterIntervention(sessionNumber: number) {
 export function clickInterventionExternal(sessionNumber: number) {
   return withParticipantStudy(async (context) => {
     const { tx, participant, now } = context;
+    await assertParticipantConsented(participant, tx);
     const { pending } = interventionAttempt(context, sessionNumber, "OPEN");
     if (!pending) throw new HttpError("请先进入干预页面", 400);
     if (participant.group === "G3") throw new HttpError("当前组别没有外部干预链接", 400);
@@ -302,6 +308,7 @@ export function clickInterventionExternal(sessionNumber: number) {
 export function completeIntervention(sessionNumber: number) {
   return withParticipantStudy(async (context) => {
     const { tx, participant, now } = context;
+    await assertParticipantConsented(participant, tx);
     const { pending } = interventionAttempt(context, sessionNumber, "SUBMIT");
     if (!pending) throw new HttpError("请先进入干预页面", 400);
     if (participant.group !== "G3" && !pending.externalClickedAt) {
@@ -359,15 +366,24 @@ function exportSubmission(record: ParticipantWithRecords["questionnaireSubmissio
   };
 }
 
-function adminParticipantRow(participant: OverviewParticipant, config: PlatformConfig, now: Date) {
+function adminParticipantRow(
+  participant: OverviewParticipant,
+  config: PlatformConfig,
+  now: Date,
+  consentedCodes: ReadonlySet<string>,
+) {
   const progress = participantProgress(participant, config, now);
   const sessionTimings = progress.sessions.map(({ sessionNumber, theme, timing }) => ({ sessionNumber, theme, timing }));
   const anomalyCount = sessionTimings.filter(({ timing }) => timing.isAnomaly).length;
+  const hasConsentRecord = consentedCodes.has(participant.code);
 
   return {
     ...adminParticipantFields(participant),
     recordCount: participant.questionnaireSubmissions.length + participant.interventionRecords.length,
-    canDelete: participant.questionnaireSubmissions.length === 0 && participant.interventionRecords.length === 0,
+    canDelete:
+      participant.questionnaireSubmissions.length === 0 &&
+      participant.interventionRecords.length === 0 &&
+      !hasConsentRecord,
     hasActiveSession: hasActiveParticipantSession(participant, now),
     hasAnomaly: progress.hasAnyTimingAnomaly,
     anomalyCount,
@@ -400,7 +416,7 @@ export async function buildAdminOverview(filters: {
   onlyAnomalies?: boolean;
 }) {
   const { batchId, group, search, onlyAnomalies } = filters;
-  const [{ config, batches }, records] = await Promise.all([
+  const [{ config, batches }, records, consentRecords] = await Promise.all([
     loadPlatformSettings(),
     db.participant.findMany({
       where: {
@@ -415,9 +431,11 @@ export async function buildAdminOverview(filters: {
       include: adminOverviewRecords,
       orderBy: { code: "asc" },
     }),
+    db.consentRecord.findMany({ select: { participantCode: true } }),
   ]);
+  const consentedCodes = new Set(consentRecords.map((record) => record.participantCode));
   const now = new Date();
-  const participants = records.map((record) => adminParticipantRow(record, config, now))
+  const participants = records.map((record) => adminParticipantRow(record, config, now, consentedCodes))
     .filter((participant) => !onlyAnomalies || participant.hasAnomaly);
 
   return {
@@ -520,13 +538,17 @@ export async function deleteParticipant(id: string) {
     if (!rows.length) throw new HttpError("被试编号不存在", 404);
 
     const where = { participantId: id };
-    const [submissionCount, interventionCount] = await Promise.all([
+    const [submissionCount, interventionCount, consentCount] = await Promise.all([
       tx.questionnaireSubmission.count({ where }),
       tx.interventionRecord.count({ where }),
+      tx.consentRecord.count({ where: { participantCode: rows[0].code } }),
     ]);
-    if (submissionCount > 0 || interventionCount > 0) {
-      throw new HttpError("该编号已有施测或干预记录，为保证研究数据审计完整不可删除；如需禁止登录请改用停用。", 409,
-        { submissionCount, interventionCount });
+    if (submissionCount > 0 || interventionCount > 0 || consentCount > 0) {
+      throw new HttpError(
+        "该编号已有施测、干预或知情同意签署记录，为保证研究数据与伦理审计完整不可删除；如需禁止登录请改用停用。",
+        409,
+        { submissionCount, interventionCount, consentCount },
+      );
     }
 
     await tx.participant.delete({ where: { id } });
@@ -540,25 +562,50 @@ export async function deleteParticipantsBatch(rawIds: readonly string[]) {
     const locked = ids.length ? await tx.$queryRaw<Array<{ id: string; code: string }>>`
       SELECT id, code FROM "Participant" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE` : [];
     const lockedIds = locked.map(({ id }) => id);
+    const lockedCodes = locked.map(({ code }) => code);
     const lockedIdSet = new Set(lockedIds);
     const missingIds = ids.filter((id) => !lockedIdSet.has(id));
     if (!locked.length) return { deletedCount: 0, deletedIds: [], deletedCodes: [], blocked: [], missingIds };
 
     const where = { participantId: { in: lockedIds } };
-    const [submissions, interventions] = await Promise.all([
+    const [submissions, interventions, consents] = await Promise.all([
       tx.questionnaireSubmission.groupBy({ by: ["participantId"], where, _count: { _all: true } }),
       tx.interventionRecord.groupBy({ by: ["participantId"], where, _count: { _all: true } }),
+      tx.consentRecord.groupBy({
+        by: ["participantCode"],
+        where: { participantCode: { in: lockedCodes } },
+        _count: { _all: true },
+      }),
     ]);
     const submissionCounts = new Map(submissions.map(({ participantId, _count }) => [participantId, _count._all]));
     const interventionCounts = new Map(interventions.map(({ participantId, _count }) => [participantId, _count._all]));
+    const consentCounts = new Map(consents.map(({ participantCode, _count }) => [participantCode, _count._all]));
     const deletedIds: string[] = [];
     const deletedCodes: string[] = [];
-    const blocked: { id: string; code: string; submissionCount: number; interventionCount: number; reason: string }[] = [];
+    const blocked: {
+      id: string;
+      code: string;
+      submissionCount: number;
+      interventionCount: number;
+      consentCount: number;
+      reason: string;
+    }[] = [];
     for (const { id, code } of locked) {
       const submissionCount = submissionCounts.get(id) ?? 0;
       const interventionCount = interventionCounts.get(id) ?? 0;
-      if (submissionCount > 0 || interventionCount > 0) {
-        blocked.push({ id, code, submissionCount, interventionCount, reason: "已有施测或干预记录，不可删除" });
+      const consentCount = consentCounts.get(code) ?? 0;
+      if (submissionCount > 0 || interventionCount > 0 || consentCount > 0) {
+        blocked.push({
+          id,
+          code,
+          submissionCount,
+          interventionCount,
+          consentCount,
+          reason:
+            submissionCount > 0 || interventionCount > 0
+              ? "已有施测或干预记录，不可删除"
+              : "已有知情同意签署记录，不可删除",
+        });
       } else {
         deletedIds.push(id);
         deletedCodes.push(code);
@@ -601,7 +648,13 @@ export async function updatePlatformConfig(data: Partial<ConfigValues>) {
   return db.platformConfig.update({ where: { id: CONFIG_ID }, data });
 }
 
-type BatchChanges = { name?: string; sessionOrder?: number[]; followUpOpenAt?: Date | null; isDefault?: boolean };
+type BatchChanges = {
+  name?: string;
+  sessionOrder?: number[];
+  followUpOpenAt?: Date | null;
+  isDefault?: boolean;
+  requireOnlineConsent?: boolean;
+};
 
 export async function createBatch(data: BatchChanges & { code: string; name: string; sessionOrder: number[] }) {
   await ensureDefaultBatches();
@@ -640,10 +693,9 @@ async function loadExportDataset(batchId?: string): Promise<ExportDataset> {
         batchId,
         isActive,
         theraissistAccount,
-        consentedAt,
         createdAt,
       }) => (
-        { id, code, group, batchId, isActive, theraissistAccount, consentedAt, createdAt }
+        { id, code, group, batchId, isActive, theraissistAccount, createdAt }
       )),
       submissions: participants.flatMap((p) => p.questionnaireSubmissions.map(exportSubmission)),
       interventions: participants.flatMap((p) => p.interventionRecords),

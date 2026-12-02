@@ -10,6 +10,9 @@ export default async function ProgressPage() {
   if (!data) {
     redirect("/");
   }
+  if (data.consentRequired) {
+    redirect("/consent");
+  }
 
   return (
     <Suspense>

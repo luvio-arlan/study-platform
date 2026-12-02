@@ -3,10 +3,13 @@ import { describe, expect, it } from "vitest";
 import { budgets } from "../../../budget.json";
 import {
   UTF8_BOM,
+  buildConsentCsv,
+  buildConsentJson,
   buildDetailsCsv,
   buildExportJson,
   buildSummaryCsv,
   escapeCsvCell,
+  type ExportConsentDataset,
   type ExportDataset,
 } from "../export";
 import {
@@ -132,7 +135,6 @@ describe("CSV escaping & export serializers", () => {
         batchId: "batch-pilot",
         isActive: true,
         theraissistAccount: "draw_g1_01",
-        consentedAt: "2026-06-01T00:45:00Z",
       },
       {
         id: "p-2",
@@ -141,7 +143,6 @@ describe("CSV escaping & export serializers", () => {
         batchId: "batch-pilot",
         isActive: true,
         theraissistAccount: null,
-        consentedAt: null,
       },
     ],
     submissions: [
@@ -217,12 +218,13 @@ describe("CSV escaping & export serializers", () => {
     expect(rows).toHaveLength(3); // header + 2 participants
     const [headers, row, secondRow] = rows;
     const isActiveIdx = headers.indexOf("isActive");
-    expect(headers.slice(isActiveIdx + 1, isActiveIdx + 5)).toEqual([
+    expect(headers.slice(isActiveIdx + 1, isActiveIdx + 3)).toEqual([
       "theraissistAccount",
-      "consented",
-      "consentedAt_shanghai",
-      "consentedAt_iso",
+      "overallStatus",
     ]);
+    expect(headers).not.toContain("consented");
+    expect(headers).not.toContain("consentedAt_shanghai");
+    expect(headers).not.toContain("consentedAt_iso");
 
     const byHeader = Object.fromEntries(headers.map((h, i) => [h, row[i]]));
     const secondByHeader = Object.fromEntries(
@@ -233,17 +235,11 @@ describe("CSV escaping & export serializers", () => {
     expect(byHeader.group).toBe("G1");
     expect(byHeader.batchCode).toBe("PILOT");
     expect(byHeader.theraissistAccount).toBe("draw_g1_01");
-    expect(byHeader.consented).toBe("true");
-    expect(byHeader.consentedAt_shanghai).toBe("2026-06-01 08:45:00");
-    expect(byHeader.consentedAt_iso).toBe("2026-06-01T08:45:00+08:00");
     expect(byHeader.voidedRecordCount).toBe("1");
     expect(byHeader.hasAnyTimingAnomaly).toBe("true");
 
     expect(secondByHeader.participantCode).toBe("G3-P01");
     expect(secondByHeader.theraissistAccount).toBe("");
-    expect(secondByHeader.consented).toBe("false");
-    expect(secondByHeader.consentedAt_shanghai).toBe("");
-    expect(secondByHeader.consentedAt_iso).toBe("");
 
     // Baseline valid scores: SCC all 3 -> 36; PSS all 2 (m=1 -> 6*1 + 4*3 = 18); UWES all 5 -> 9*4 = 36, mean = 4
     expect(byHeader.baseline_submittedAt_shanghai).toBe("2026-06-01 09:05:00");
@@ -330,16 +326,14 @@ describe("CSV escaping & export serializers", () => {
     expect(parsed.fieldNotes.interventionDurationNull).toContain("null");
     expect(parsed.fieldNotes.interventionDurationNull).toContain("正常业务逻辑");
     expect(parsed.fieldNotes.theraissistAccount).toContain("theraissistAccount");
-    expect(parsed.fieldNotes.consent).toContain("consent");
+    expect(parsed.fieldNotes.consent).toBe(
+      "根据伦理委员会「签字同意部分不存入研究数据」要求，知情同意书电子签署记录与问卷/干预研究数据分表独立存储，不在本文件中合并；请通过管理端「知情同意签署记录（独立导出）」获取（含被试编号、签署时间、同意书版本号）。",
+    );
     expect(parsed.configSnapshot.anomalyMode).toBe("TRANSITION_GAPS");
     expect(parsed.batches).toHaveLength(1);
     expect(parsed.participants).toHaveLength(2);
     expect(parsed.participants[0].theraissistAccount).toBe("draw_g1_01");
-    expect(parsed.participants[0].consent).toEqual({
-      consented: true,
-      consentedAtShanghai: "2026-06-01 08:45:00",
-      consentedAtIso: "2026-06-01T08:45:00+08:00",
-    });
+    expect("consent" in parsed.participants[0]).toBe(false);
     expect(parsed.participants[0].submissions).toHaveLength(4);
     expect(parsed.participants[0].interventions).toHaveLength(1);
     expect(parsed.participants[0].hasAnyTimingAnomaly).toBe(true);
@@ -347,10 +341,71 @@ describe("CSV escaping & export serializers", () => {
       true,
     );
     expect(parsed.participants[1].theraissistAccount).toBeNull();
-    expect(parsed.participants[1].consent).toEqual({
-      consented: false,
-      consentedAtShanghai: "",
-      consentedAtIso: "",
+    expect("consent" in parsed.participants[1]).toBe(false);
+  });
+
+  it("builds independent consent CSV and JSON exports strictly separated from research data", () => {
+    const consentDataset: ExportConsentDataset = {
+      exportedAt: "2026-12-02T04:00:00Z",
+      records: [
+        {
+          participantCode: "G1-P01",
+          consentVersion: "线上签署版 2026-12-02",
+          signedAt: "2026-12-02T01:30:15Z",
+        },
+        {
+          participantCode: "G2-P02",
+          consentVersion: "线上签署版 2026-12-02",
+          signedAt: "2026-12-02T02:05:00Z",
+        },
+      ],
+    };
+
+    const csv = buildConsentCsv(consentDataset);
+    expect(csv.startsWith(UTF8_BOM)).toBe(true);
+    const rows = parseCsv(csv);
+    expect(rows).toEqual([
+      [
+        "participantCode",
+        "signedAt_shanghai",
+        "signedAt_iso",
+        "consentVersion",
+      ],
+      [
+        "G1-P01",
+        "2026-12-02 09:30:15",
+        "2026-12-02T09:30:15+08:00",
+        "线上签署版 2026-12-02",
+      ],
+      [
+        "G2-P02",
+        "2026-12-02 10:05:00",
+        "2026-12-02T10:05:00+08:00",
+        "线上签署版 2026-12-02",
+      ],
+    ]);
+
+    const parsed = JSON.parse(buildConsentJson(consentDataset));
+    expect(parsed).toEqual({
+      schemaVersion: "1.0",
+      exportedAtShanghai: "2026-12-02 12:00:00",
+      exportedAtIso: "2026-12-02T12:00:00+08:00",
+      note: "本文件仅包含被试知情同意书电子签署记录（被试编号、服务端签署时间、同意书版本号），按伦理委员会要求与问卷及干预研究数据完全分开存储和导出。",
+      totalRecords: 2,
+      records: [
+        {
+          participantCode: "G1-P01",
+          signedAtShanghai: "2026-12-02 09:30:15",
+          signedAtIso: "2026-12-02T09:30:15+08:00",
+          consentVersion: "线上签署版 2026-12-02",
+        },
+        {
+          participantCode: "G2-P02",
+          signedAtShanghai: "2026-12-02 10:05:00",
+          signedAtIso: "2026-12-02T10:05:00+08:00",
+          consentVersion: "线上签署版 2026-12-02",
+        },
+      ],
     });
   });
 
@@ -413,12 +468,12 @@ describe("CSV escaping & export serializers", () => {
     const voidedColumn = summaryHeader.indexOf("voidedRecordCount");
     expect(summaryRows.every((row) => row[voidedColumn] === "2")).toBe(true);
 
-    // Golden digests updated after adding theraissistAccount, consent, and JSON fieldNotes.
+    // Golden digests updated after separating consent records from research exports (retaining theraissistAccount & updated JSON fieldNotes).
     const sha256 = (output: string) => createHash("sha256").update(output).digest("hex");
     expect({ summary: sha256(summary), details: sha256(details), json: sha256(json) }).toEqual({
-      summary: "50571b20df42a3fad91b5f1471cbdfa7ac969e41384fd44c8160bcef725da8b4",
+      summary: "9b982f3cec54d48d0bfba397538c059f9f32951e5677520a1138a3481d3703bf",
       details: "30157cca885cb1c01cf802fcdc2cf6d951845c9a28b1113c3124a779e0650f42",
-      json: "aead1fc7a06b39d6c1214c1a92c02fa053425e1f4b678a2c01555cfc7ac43ddb",
+      json: "dc21fef8b2202b6fbfe20c2b195b1fbfc3ee84824c220daedca1c738ac481b9c",
     });
   });
 });

@@ -28,7 +28,7 @@ const participantSelect = {
   code: true,
   group: true,
   batchId: true,
-  batch: { select: { code: true, name: true } },
+  batch: { select: { code: true, name: true, requireOnlineConsent: true } },
 } satisfies Prisma.ParticipantSelect;
 
 export type ParticipantIdentity = Prisma.ParticipantGetPayload<{

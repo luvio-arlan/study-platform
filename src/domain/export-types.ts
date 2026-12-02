@@ -61,7 +61,6 @@ export interface ExportParticipantRecord {
   batchId: string;
   isActive: boolean;
   theraissistAccount?: string | null;
-  consentedAt?: Date | string | null;
   createdAt?: Date | string;
 }
 
@@ -105,11 +104,6 @@ export interface ExportJsonPayload {
     batchName: string;
     isActive: boolean;
     theraissistAccount: string | null;
-    consent: {
-      consented: boolean;
-      consentedAtShanghai: string;
-      consentedAtIso: string;
-    };
     overallStatus: ParticipantOverallStatus;
     completedCoreSteps: number;
     totalCoreSteps: number;

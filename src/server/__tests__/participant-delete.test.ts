@@ -8,6 +8,7 @@ const { db, tx } = vi.hoisted(() => {
     participant: { delete: vi.fn(), deleteMany: vi.fn() },
     questionnaireSubmission: { count: vi.fn(), groupBy: vi.fn() },
     interventionRecord: { count: vi.fn(), groupBy: vi.fn() },
+    consentRecord: { count: vi.fn(), groupBy: vi.fn() },
   };
   const db = {
     $transaction: vi.fn((work: (client: typeof tx) => Promise<unknown>) => work(tx)),
@@ -19,6 +20,7 @@ const { db, tx } = vi.hoisted(() => {
 vi.mock("../db", () => ({ db }));
 
 // Vitest does not resolve Next's tsconfig aliases; use the real domain modules.
+vi.mock("@/domain/consent", () => import("../../domain/consent"));
 vi.mock("@/domain/export", () => import("../../domain/export"));
 vi.mock("@/domain/scales", () => import("../../domain/scales"));
 vi.mock("@/domain/scoring", () => import("../../domain/scoring"));
@@ -31,10 +33,11 @@ beforeEach(() => {
 describe("deleteParticipant", () => {
   const unused = { id: "unused", code: "G1-UNUSED" };
 
-  it("deletes an unused participant after locking and checking both record tables", async () => {
+  it("deletes an unused participant after locking and checking all three record tables", async () => {
     tx.$queryRaw.mockResolvedValue([unused]);
     tx.questionnaireSubmission.count.mockResolvedValue(0);
     tx.interventionRecord.count.mockResolvedValue(0);
+    tx.consentRecord.count.mockResolvedValue(0);
 
     await expect(deleteParticipant(unused.id)).resolves.toEqual({ ok: true, deletedId: unused.id, deletedCode: unused.code });
     expect(tx.$queryRaw).toHaveBeenCalledWith(
@@ -43,8 +46,10 @@ describe("deleteParticipant", () => {
     );
     expect(tx.$queryRaw).toHaveBeenCalledBefore(tx.questionnaireSubmission.count);
     expect(tx.$queryRaw).toHaveBeenCalledBefore(tx.interventionRecord.count);
+    expect(tx.$queryRaw).toHaveBeenCalledBefore(tx.consentRecord.count);
     expect(tx.questionnaireSubmission.count).toHaveBeenCalledExactlyOnceWith({ where: { participantId: unused.id } });
     expect(tx.interventionRecord.count).toHaveBeenCalledExactlyOnceWith({ where: { participantId: unused.id } });
+    expect(tx.consentRecord.count).toHaveBeenCalledExactlyOnceWith({ where: { participantCode: unused.code } });
     expect(tx.participant.delete).toHaveBeenCalledExactlyOnceWith({ where: { id: unused.id } });
   });
 
@@ -58,57 +63,68 @@ describe("deleteParticipant", () => {
   });
 
   it.each([
-    { submissionCount: 1, interventionCount: 0 },
-    { submissionCount: 0, interventionCount: 1 },
-  ])("returns 409 when either record table is nonempty (%j)", async (counts) => {
+    { submissionCount: 1, interventionCount: 0, consentCount: 0 },
+    { submissionCount: 0, interventionCount: 1, consentCount: 0 },
+    { submissionCount: 0, interventionCount: 0, consentCount: 1 },
+  ])("returns 409 when any record table is nonempty (%j)", async (counts) => {
     const participant = { id: "blocked", code: "G1-BLOCKED" };
     tx.$queryRaw.mockResolvedValue([participant]);
     tx.questionnaireSubmission.count.mockResolvedValue(counts.submissionCount);
     tx.interventionRecord.count.mockResolvedValue(counts.interventionCount);
+    tx.consentRecord.count.mockResolvedValue(counts.consentCount);
 
     const deletion = deleteParticipant(participant.id);
     await expect(deletion).rejects.toThrow(HttpError);
     await expect(deletion).rejects.toMatchObject({ status: 409, details: counts });
     expect(tx.questionnaireSubmission.count).toHaveBeenCalledExactlyOnceWith({ where: { participantId: participant.id } });
     expect(tx.interventionRecord.count).toHaveBeenCalledExactlyOnceWith({ where: { participantId: participant.id } });
+    expect(tx.consentRecord.count).toHaveBeenCalledExactlyOnceWith({ where: { participantCode: participant.code } });
     expect(tx.participant.delete).not.toHaveBeenCalled();
   });
 });
 
 describe("deleteParticipantsBatch", () => {
-  it("deletes only unused IDs and reports both types of blockers and missing IDs", async () => {
+  it("deletes only unused IDs and reports all types of blockers and missing IDs", async () => {
     tx.$queryRaw.mockResolvedValue([
+      { id: "has-consent", code: "G1-CONSENT" },
       { id: "has-interventions", code: "G1-INTERVENTIONS" },
       { id: "has-submissions", code: "G1-SUBMISSIONS" },
       { id: "unused", code: "G1-UNUSED" },
     ]);
     tx.questionnaireSubmission.groupBy.mockResolvedValue([{ participantId: "has-submissions", _count: { _all: 2 } }]);
     tx.interventionRecord.groupBy.mockResolvedValue([{ participantId: "has-interventions", _count: { _all: 1 } }]);
+    tx.consentRecord.groupBy.mockResolvedValue([{ participantCode: "G1-CONSENT", _count: { _all: 1 } }]);
 
     await expect(deleteParticipantsBatch([
-      "unused", "has-submissions", "missing", "has-interventions", "unused", "missing",
+      "unused", "has-submissions", "missing", "has-interventions", "has-consent", "unused", "missing",
     ])).resolves.toEqual({
       deletedCount: 1,
       deletedIds: ["unused"],
       deletedCodes: ["G1-UNUSED"],
       blocked: [
-        { id: "has-interventions", code: "G1-INTERVENTIONS", submissionCount: 0, interventionCount: 1, reason: "已有施测或干预记录，不可删除" },
-        { id: "has-submissions", code: "G1-SUBMISSIONS", submissionCount: 2, interventionCount: 0, reason: "已有施测或干预记录，不可删除" },
+        { id: "has-consent", code: "G1-CONSENT", submissionCount: 0, interventionCount: 0, consentCount: 1, reason: "已有知情同意签署记录，不可删除" },
+        { id: "has-interventions", code: "G1-INTERVENTIONS", submissionCount: 0, interventionCount: 1, consentCount: 0, reason: "已有施测或干预记录，不可删除" },
+        { id: "has-submissions", code: "G1-SUBMISSIONS", submissionCount: 2, interventionCount: 0, consentCount: 0, reason: "已有施测或干预记录，不可删除" },
       ],
       missingIds: ["missing"],
     });
 
     expect(tx.$queryRaw).toHaveBeenCalledExactlyOnceWith(
       expect.arrayContaining([expect.stringContaining("ORDER BY id FOR UPDATE")]),
-      expect.objectContaining({ values: ["unused", "has-submissions", "missing", "has-interventions"] }),
+      expect.objectContaining({ values: ["unused", "has-submissions", "missing", "has-interventions", "has-consent"] }),
     );
     const groupBy = {
       by: ["participantId"],
-      where: { participantId: { in: ["has-interventions", "has-submissions", "unused"] } },
+      where: { participantId: { in: ["has-consent", "has-interventions", "has-submissions", "unused"] } },
       _count: { _all: true },
     };
     expect(tx.questionnaireSubmission.groupBy).toHaveBeenCalledExactlyOnceWith(groupBy);
     expect(tx.interventionRecord.groupBy).toHaveBeenCalledExactlyOnceWith(groupBy);
+    expect(tx.consentRecord.groupBy).toHaveBeenCalledExactlyOnceWith({
+      by: ["participantCode"],
+      where: { participantCode: { in: ["G1-CONSENT", "G1-INTERVENTIONS", "G1-SUBMISSIONS", "G1-UNUSED"] } },
+      _count: { _all: true },
+    });
     expect(tx.participant.deleteMany).toHaveBeenCalledExactlyOnceWith({ where: { id: { in: ["unused"] } } });
     expect(tx.participant.delete).not.toHaveBeenCalled();
   });
@@ -121,6 +137,7 @@ describe("deleteParticipantsBatch", () => {
     });
     expect(tx.questionnaireSubmission.groupBy).not.toHaveBeenCalled();
     expect(tx.interventionRecord.groupBy).not.toHaveBeenCalled();
+    expect(tx.consentRecord.groupBy).not.toHaveBeenCalled();
     expect(tx.participant.deleteMany).not.toHaveBeenCalled();
   });
 });

@@ -6,18 +6,25 @@ Error body shape: `{ error: string, details?: unknown }`.
 ## 1. Health
 - `GET /api/health` → `200 { ok: true, time: string, shanghaiTime: string, db: "ok" }`
 
-## 2. Participant Auth & Progress
+## 2. Participant Auth, Consent & Progress
 - `POST /api/auth/login`
   - Body: `{ code: string }` (trimmed, case-insensitive lookup or uppercase normalized)
-  - `200 { participant: { id, code, group, batchCode, batchName } }`
+  - `200 { participant: { id, code, group, batchCode, batchName }, requiresConsent: boolean }`
   - `401` if not found or inactive; `409` if another device holds an active session (<30 min).
 - `POST /api/auth/logout` → `200 { ok: true }` (clears cookie & releases activeSessionToken)
 - `GET /api/auth/me` → `200 { participant: { id, code, group, batchCode, batchName } | null }`
+- `GET /api/study/consent` (requires participant auth, else `401`)
+  - `200 { participant: { id, code, group, batchCode, batchName }, requireOnlineConsent: boolean, signed: boolean, consent: { participantCode, consentVersion, signedAt, signedAtShanghai } | null }`
+- `POST /api/study/consent` (requires participant auth, else `401`)
+  - Body: `{ confirmed: true }`
+  - Idempotently creates or returns the standalone `ConsentRecord` (stored separately from research tables by `participantCode`, `consentVersion`, `signedAt = new Date()`).
+  - `200 { ok: true, participantCode: string, consentVersion: string, signedAt: string, signedAtShanghai: string }`
 - `GET /api/study/progress` (requires participant auth, else `401`)
-  - `200 { participant: { id, code, group, batchCode, batchName }, config: { group1Url, group2Url, group3MinWaitSeconds, anomalyThresholdMinutes, anomalyMode }, progress: ParticipantProgress }`
+  - `200 { participant: { id, code, group, batchCode, batchName }, config: { group1Url, group2Url, group3MinWaitSeconds, anomalyThresholdMinutes, anomalyMode }, progress: ParticipantProgress, consentRequired: boolean }`
   - `progress` comes directly from `computeParticipantProgress(...)` in `src/domain/state-machine.ts`.
 
 ## 3. Participant Questionnaire & Intervention Steps (Server-Side Locked!)
+All step endpoints below first call `assertParticipantConsented(...)`: if the participant's batch has `requireOnlineConsent === true` and no `ConsentRecord` exists for `participant.code`, they return `403 { error, details: { code: "CONSENT_REQUIRED" } }`.
 - `POST /api/study/questionnaire/open` (requires participant auth)
   - Body: `{ type: "BASELINE" | "SESSION_PRE" | "SESSION_POST" | "POST_TEST" | "FOLLOW_UP", sessionNumber?: number }`
   - Calls `assertCanOpenOrSubmitStep(...)` — returns `403` if locked or already submitted (unvoided).
@@ -55,7 +62,7 @@ Error body shape: `{ error: string, details?: unknown }`.
   - Query params optional: `batchId`, `group`, `search`, `onlyAnomalies` (`"true"`)
   - Returns `{ config, batches, stats: { totalParticipants, activeSessionsCount, completedBaselineCount, completedPostTestCount, anomalyParticipantCount, totalAnomalySessions }, participants: AdminParticipantRow[] }`
   - Each `AdminParticipantRow` includes: `id, code, group, batchId, batchCode, batchName, isActive, notes, hasActiveSession, activeSessionLastSeenAt, activeSessionLastSeenShanghai, hasAnomaly, anomalyCount, progress, submissions (including voided), interventions (including voided), sessionTimings, recordCount, canDelete`.
-  - `recordCount: number` counts all questionnaire submissions (including drafts) and intervention records, including voided records. `canDelete: boolean` is true when `recordCount` is zero. Deletion rechecks eligibility on the server.
+  - `recordCount: number` counts all questionnaire submissions (including drafts) and intervention records, including voided records. `canDelete: boolean` is true when `recordCount` is zero and no standalone `ConsentRecord` exists for the participant code. Deletion rechecks eligibility on the server.
 - `POST /api/admin/participants` (batch create)
   - Body: `{ batchId: string, items: Array<{ code: string, group: "G1" | "G2" | "G3", notes?: string }> }` (1–500 items)
   - `201 { createdCount: number, skippedCodes: string[], participants }`
@@ -63,12 +70,12 @@ Error body shape: `{ error: string, details?: unknown }`.
   - Body: `{ isActive?: boolean, batchId?: string, group?: "G1" | "G2" | "G3", notes?: string, releaseSession?: boolean }`
   - `200 { participant }`
 - `DELETE /api/admin/participants/[id]`
-  - `200 { ok: true, deletedId: string, deletedCode: string }` when the participant has no questionnaire or intervention records.
-  - `404` if the ID does not exist; `409 { error, details: { submissionCount: number, interventionCount: number } }` if any record exists, including voided records.
+  - `200 { ok: true, deletedId: string, deletedCode: string }` when the participant has no questionnaire, intervention, or consent signing records.
+  - `404` if the ID does not exist; `409 { error, details: { submissionCount: number, interventionCount: number, consentCount: number } }` if any record exists, including voided records or consent records.
 - `POST /api/admin/participants/batch-delete`
   - Body: `{ ids: string[] }` (1–500 IDs; duplicates are ignored).
-  - `200 { deletedCount: number, deletedIds: string[], deletedCodes: string[], blocked: Array<{ id: string, code: string, submissionCount: number, interventionCount: number, reason: string }>, missingIds: string[] }`.
-  - Deletes only participants with zero records. Existing IDs with records are reported in `blocked`; unknown IDs are reported in `missingIds`.
+  - `200 { deletedCount: number, deletedIds: string[], deletedCodes: string[], blocked: Array<{ id: string, code: string, submissionCount: number, interventionCount: number, consentCount: number, reason: string }>, missingIds: string[] }`.
+  - Deletes only participants with zero questionnaire, intervention, and consent signing records. Existing IDs with records are reported in `blocked`; unknown IDs are reported in `missingIds`.
 - `POST /api/admin/participants/batch-status`
   - Body: `{ ids: string[], isActive: boolean }` (1–500 IDs; duplicates are ignored).
   - `200 { updatedCount: number }` counts matching participants; missing IDs are ignored. Deactivation clears both active-session fields; activation leaves them untouched.
@@ -80,9 +87,11 @@ Error body shape: `{ error: string, details?: unknown }`.
 - `PATCH /api/admin/config`
   - Body: `{ group1Url?: string, group2Url?: string, anomalyThresholdMinutes?: number, anomalyMode?: "TRANSITION_GAPS" | "LITERAL_DOC", group3MinWaitSeconds?: number }`
   - `200 { config }`
-- `POST /api/admin/batches` — Body `{ code: string, name: string, sessionOrder: number[], followUpOpenAt?: string | null, isDefault?: boolean }` → `201 { batch }`
-- `PATCH /api/admin/batches/[id]` — Body `{ name?: string, sessionOrder?: number[], followUpOpenAt?: string | null, isDefault?: boolean }` → `200 { batch }`
-- `GET /api/admin/export?format=summary-csv|details-csv|json&batchId=...`
+- `POST /api/admin/batches` — Body `{ code: string, name: string, sessionOrder: number[], followUpOpenAt?: string | null, isDefault?: boolean, requireOnlineConsent?: boolean }` → `201 { batch }`
+- `PATCH /api/admin/batches/[id]` — Body `{ name?: string, sessionOrder?: number[], followUpOpenAt?: string | null, isDefault?: boolean, requireOnlineConsent?: boolean }` → `200 { batch }`
+- `GET /api/admin/export?format=summary-csv|details-csv|json|consent-csv|consent-json&batchId=...`
   - Returns file download with proper `Content-Type` (`text/csv; charset=utf-8` or `application/json; charset=utf-8`), `Content-Disposition: attachment; filename="..."`, and `Cache-Control: no-store`.
-  - `summary-csv` includes `theraissistAccount`, `consented`, `consentedAt_shanghai`, and `consentedAt_iso` right after `isActive`.
-  - `json` includes top-level `fieldNotes` (`rawAnswersVsScores`, `interventionDurationNull`, `theraissistAccount`, `consent`) before `configSnapshot`, and each `participants[*]` item includes `theraissistAccount` (`string | null`) and `consent` (`{ consented, consentedAtShanghai, consentedAtIso }`).
+  - Research data exports (`summary-csv`, `details-csv`, `json`) are strictly separated from consent signing records per ethics committee requirements:
+    - `summary-csv` includes `theraissistAccount` right after `isActive` and omits consent signing fields.
+    - `json` includes top-level `fieldNotes` (`rawAnswersVsScores`, `interventionDurationNull`, `theraissistAccount`, `consent`) before `configSnapshot`, and each `participants[*]` item includes `theraissistAccount` (`string | null`) without merging consent signing records.
+  - Independent consent signing exports (`consent-csv` → `study-consent-records.csv`, `consent-json` → `study-consent-records.json`) contain only `participantCode`, Shanghai + ISO `signedAt`, and `consentVersion` (optionally filtered by `batchId` codes without mixing questionnaire or intervention data).

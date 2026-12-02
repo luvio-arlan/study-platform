@@ -103,9 +103,6 @@ export function buildSummaryCsv(dataset: ExportDataset): string {
     "batchName",
     "isActive",
     "theraissistAccount",
-    "consented",
-    "consentedAt_shanghai",
-    "consentedAt_iso",
     "overallStatus",
     "overallStatusLabel",
     "completedCoreSteps",
@@ -204,10 +201,6 @@ export function buildSummaryCsv(dataset: ExportDataset): string {
     const followUp = latestActiveSubmission(pSubs, "FOLLOW_UP", null);
     const followUpScores = resolveLongScores(followUp);
 
-    const consentedAtShanghai = formatShanghaiTime(participant.consentedAt);
-    const consentedAtIso = formatShanghaiIso(participant.consentedAt);
-    const consented = Boolean(consentedAtIso);
-
     const row: unknown[] = [
       participant.code,
       participant.group,
@@ -215,9 +208,6 @@ export function buildSummaryCsv(dataset: ExportDataset): string {
       batch?.name ?? "",
       participant.isActive,
       participant.theraissistAccount ?? "",
-      consented,
-      consentedAtShanghai,
-      consentedAtIso,
       progress.overallStatus,
       OVERALL_STATUS_LABELS[progress.overallStatus],
       progress.completedCoreSteps,
