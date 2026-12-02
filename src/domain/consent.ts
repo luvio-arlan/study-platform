@@ -14,7 +14,7 @@ export interface ConsentMetadataRow {
 
 export const CONSENT_METADATA_ROWS: readonly ConsentMetadataRow[] = [
   { label: "课题题目", value: "减压方式研究" },
-  { label: "主要研究者", value: "张玮 博士、讲师（深圳大学心理学院）" },
+  { label: "主要研究者", value: "张老师（深圳大学心理学院）" },
   { label: "被试类型", value: "18-55 岁之间的成年人" },
   { label: "研究联系人", value: "胡益青" },
   { label: "联系电话", value: "13760403200" },
@@ -71,7 +71,7 @@ export const CONSENT_SECTIONS: readonly ConsentSection[] = [
 export const CONSENT_DECLARATION_TITLE = "被试声明（勾选确认）" as const;
 
 export const CONSENT_DECLARATION_TEXT =
-  "我确认已经被告知本研究的目的、过程、可能的风险和副作用以及潜在的获益和费用。我已经详细阅读了本被试知情同意书，志愿参加本研究。如有任何问题，我知道可以联系研究联系人（林佳雨，电话 13903024894）。" as const;
+  "我确认已经被告知本研究的目的、过程、可能的风险和副作用以及潜在的获益和费用。我已经详细阅读了本被试知情同意书，志愿参加本研究。如有任何问题，我知道可以联系研究联系人（胡益青，电话 13760403200）。" as const;
 
 export const CONSENT_SUBMIT_LABEL = "确认签署" as const;
 
