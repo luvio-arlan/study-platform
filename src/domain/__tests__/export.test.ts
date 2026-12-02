@@ -131,6 +131,17 @@ describe("CSV escaping & export serializers", () => {
         group: "G1",
         batchId: "batch-pilot",
         isActive: true,
+        theraissistAccount: "draw_g1_01",
+        consentedAt: "2026-06-01T00:45:00Z",
+      },
+      {
+        id: "p-2",
+        code: "G3-P01",
+        group: "G3",
+        batchId: "batch-pilot",
+        isActive: true,
+        theraissistAccount: null,
+        consentedAt: null,
       },
     ],
     submissions: [
@@ -203,15 +214,36 @@ describe("CSV escaping & export serializers", () => {
     expect(csv.startsWith(UTF8_BOM)).toBe(true);
 
     const rows = parseCsv(csv);
-    expect(rows).toHaveLength(2); // header + 1 participant
-    const [headers, row] = rows;
+    expect(rows).toHaveLength(3); // header + 2 participants
+    const [headers, row, secondRow] = rows;
+    const isActiveIdx = headers.indexOf("isActive");
+    expect(headers.slice(isActiveIdx + 1, isActiveIdx + 5)).toEqual([
+      "theraissistAccount",
+      "consented",
+      "consentedAt_shanghai",
+      "consentedAt_iso",
+    ]);
+
     const byHeader = Object.fromEntries(headers.map((h, i) => [h, row[i]]));
+    const secondByHeader = Object.fromEntries(
+      headers.map((h, i) => [h, secondRow[i]]),
+    );
 
     expect(byHeader.participantCode).toBe("G1-P01");
     expect(byHeader.group).toBe("G1");
     expect(byHeader.batchCode).toBe("PILOT");
+    expect(byHeader.theraissistAccount).toBe("draw_g1_01");
+    expect(byHeader.consented).toBe("true");
+    expect(byHeader.consentedAt_shanghai).toBe("2026-06-01 08:45:00");
+    expect(byHeader.consentedAt_iso).toBe("2026-06-01T08:45:00+08:00");
     expect(byHeader.voidedRecordCount).toBe("1");
     expect(byHeader.hasAnyTimingAnomaly).toBe("true");
+
+    expect(secondByHeader.participantCode).toBe("G3-P01");
+    expect(secondByHeader.theraissistAccount).toBe("");
+    expect(secondByHeader.consented).toBe("false");
+    expect(secondByHeader.consentedAt_shanghai).toBe("");
+    expect(secondByHeader.consentedAt_iso).toBe("");
 
     // Baseline valid scores: SCC all 3 -> 36; PSS all 2 (m=1 -> 6*1 + 4*3 = 18); UWES all 5 -> 9*4 = 36, mean = 4
     expect(byHeader.baseline_submittedAt_shanghai).toBe("2026-06-01 09:05:00");
@@ -278,18 +310,48 @@ describe("CSV escaping & export serializers", () => {
     const jsonStr = buildExportJson(sampleDataset);
     const parsed = JSON.parse(jsonStr);
 
+    expect(Object.keys(parsed).slice(0, 5)).toEqual([
+      "schemaVersion",
+      "exportedAtShanghai",
+      "exportedAtIso",
+      "fieldNotes",
+      "configSnapshot",
+    ]);
     expect(parsed.schemaVersion).toBe("1.0");
     expect(parsed.exportedAtShanghai).toBe("2026-06-05 10:00:00");
     expect(parsed.exportedAtIso).toBe("2026-06-05T10:00:00+08:00");
+    expect(parsed.fieldNotes.rawAnswersVsScores).toContain("PSS-10");
+    expect(parsed.fieldNotes.rawAnswersVsScores).toContain("1–5");
+    expect(parsed.fieldNotes.rawAnswersVsScores).toContain("UWES-9");
+    expect(parsed.fieldNotes.rawAnswersVsScores).toContain("1–7");
+    expect(parsed.fieldNotes.rawAnswersVsScores).toContain("scores");
+    expect(parsed.fieldNotes.rawAnswersVsScores).toContain("换算");
+    expect(parsed.fieldNotes.interventionDurationNull).toContain("interventionDurationSec");
+    expect(parsed.fieldNotes.interventionDurationNull).toContain("null");
+    expect(parsed.fieldNotes.interventionDurationNull).toContain("正常业务逻辑");
+    expect(parsed.fieldNotes.theraissistAccount).toContain("theraissistAccount");
+    expect(parsed.fieldNotes.consent).toContain("consent");
     expect(parsed.configSnapshot.anomalyMode).toBe("TRANSITION_GAPS");
     expect(parsed.batches).toHaveLength(1);
-    expect(parsed.participants).toHaveLength(1);
+    expect(parsed.participants).toHaveLength(2);
+    expect(parsed.participants[0].theraissistAccount).toBe("draw_g1_01");
+    expect(parsed.participants[0].consent).toEqual({
+      consented: true,
+      consentedAtShanghai: "2026-06-01 08:45:00",
+      consentedAtIso: "2026-06-01T08:45:00+08:00",
+    });
     expect(parsed.participants[0].submissions).toHaveLength(4);
     expect(parsed.participants[0].interventions).toHaveLength(1);
     expect(parsed.participants[0].hasAnyTimingAnomaly).toBe(true);
     expect(parsed.participants[0].sessionTimings[0].timing.isAnomaly).toBe(
       true,
     );
+    expect(parsed.participants[1].theraissistAccount).toBeNull();
+    expect(parsed.participants[1].consent).toEqual({
+      consented: false,
+      consentedAtShanghai: "",
+      consentedAtIso: "",
+    });
   });
 
   it("preserves export bytes, row counts and participant order within the 300-participant budgets", () => {
@@ -351,12 +413,12 @@ describe("CSV escaping & export serializers", () => {
     const voidedColumn = summaryHeader.indexOf("voidedRecordCount");
     expect(summaryRows.every((row) => row[voidedColumn] === "2")).toBe(true);
 
-    // Golden digests captured before replacing per-participant scans with indexes.
+    // Golden digests updated after adding theraissistAccount, consent, and JSON fieldNotes.
     const sha256 = (output: string) => createHash("sha256").update(output).digest("hex");
     expect({ summary: sha256(summary), details: sha256(details), json: sha256(json) }).toEqual({
-      summary: "f83e473e9095e3682666b032b4d5be0962144696b74b9401b88c59fbecd463ea",
+      summary: "50571b20df42a3fad91b5f1471cbdfa7ac969e41384fd44c8160bcef725da8b4",
       details: "30157cca885cb1c01cf802fcdc2cf6d951845c9a28b1113c3124a779e0650f42",
-      json: "a9a017d48eb63b3a1ab222fa209b8e55b283182744f3f56d0f50195ad5abd1ec",
+      json: "aead1fc7a06b39d6c1214c1a92c02fa053425e1f4b678a2c01555cfc7ac43ddb",
     });
   });
 });

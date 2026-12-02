@@ -84,3 +84,5 @@ Error body shape: `{ error: string, details?: unknown }`.
 - `PATCH /api/admin/batches/[id]` — Body `{ name?: string, sessionOrder?: number[], followUpOpenAt?: string | null, isDefault?: boolean }` → `200 { batch }`
 - `GET /api/admin/export?format=summary-csv|details-csv|json&batchId=...`
   - Returns file download with proper `Content-Type` (`text/csv; charset=utf-8` or `application/json; charset=utf-8`), `Content-Disposition: attachment; filename="..."`, and `Cache-Control: no-store`.
+  - `summary-csv` includes `theraissistAccount`, `consented`, `consentedAt_shanghai`, and `consentedAt_iso` right after `isActive`.
+  - `json` includes top-level `fieldNotes` (`rawAnswersVsScores`, `interventionDurationNull`, `theraissistAccount`, `consent`) before `configSnapshot`, and each `participants[*]` item includes `theraissistAccount` (`string | null`) and `consent` (`{ consented, consentedAtShanghai, consentedAtIso }`).

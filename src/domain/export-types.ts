@@ -60,6 +60,8 @@ export interface ExportParticipantRecord {
   group: StudyGroup;
   batchId: string;
   isActive: boolean;
+  theraissistAccount?: string | null;
+  consentedAt?: Date | string | null;
   createdAt?: Date | string;
 }
 
@@ -72,10 +74,18 @@ export interface ExportDataset {
   interventions: readonly ExportInterventionRecord[];
 }
 
+export interface ExportFieldNotes {
+  rawAnswersVsScores: string;
+  interventionDurationNull: string;
+  theraissistAccount: string;
+  consent: string;
+}
+
 export interface ExportJsonPayload {
   schemaVersion: "1.0";
   exportedAtShanghai: string;
   exportedAtIso: string;
+  fieldNotes: ExportFieldNotes;
   configSnapshot: ExportPlatformConfigSnapshot;
   batches: Array<{
     id: string;
@@ -94,6 +104,12 @@ export interface ExportJsonPayload {
     batchCode: string;
     batchName: string;
     isActive: boolean;
+    theraissistAccount: string | null;
+    consent: {
+      consented: boolean;
+      consentedAtShanghai: string;
+      consentedAtIso: string;
+    };
     overallStatus: ParticipantOverallStatus;
     completedCoreSteps: number;
     totalCoreSteps: number;

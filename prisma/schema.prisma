@@ -58,6 +58,7 @@ model Participant {
   isActive                 Boolean                   @default(true)
   theraissistAccount       String?
   notes                    String                    @default("")
+  consentedAt              DateTime?                 @db.Timestamptz(3)
   activeSessionToken       String?
   activeSessionLastSeenAt  DateTime?                 @db.Timestamptz(3)
   createdAt                DateTime                  @default(now()) @db.Timestamptz(3)

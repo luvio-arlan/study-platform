@@ -11,6 +11,7 @@ export { buildExportJson, buildExportJsonObject } from "./export-json";
 export type {
   ExportBatchRecord,
   ExportDataset,
+  ExportFieldNotes,
   ExportInterventionRecord,
   ExportJsonPayload,
   ExportParticipantRecord,

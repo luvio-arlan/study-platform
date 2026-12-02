@@ -633,8 +633,17 @@ async function loadExportDataset(batchId?: string): Promise<ExportDataset> {
       exportedAt: new Date(),
       config: configValues(config),
       batches,
-      participants: participants.map(({ id, code, group, batchId, isActive, createdAt }) => (
-        { id, code, group, batchId, isActive, createdAt }
+      participants: participants.map(({
+        id,
+        code,
+        group,
+        batchId,
+        isActive,
+        theraissistAccount,
+        consentedAt,
+        createdAt,
+      }) => (
+        { id, code, group, batchId, isActive, theraissistAccount, consentedAt, createdAt }
       )),
       submissions: participants.flatMap((p) => p.questionnaireSubmissions.map(exportSubmission)),
       interventions: participants.flatMap((p) => p.interventionRecords),

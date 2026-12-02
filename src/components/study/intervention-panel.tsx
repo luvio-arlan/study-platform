@@ -32,6 +32,19 @@ import { cx } from "@/utils/cx";
 const RING_RADIUS = 88;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
+function getGroup3InstructionText(minWaitSeconds: number): string {
+  if (minWaitSeconds === 0) {
+    return "当前为测试模式（免等待），可直接点击『我已完成本次干预』";
+  }
+  if (minWaitSeconds === 1200) {
+    return GROUP3_INSTRUCTION;
+  }
+  if (minWaitSeconds % 60 === 0) {
+    return `请安静休息约 ${minWaitSeconds / 60} 分钟，到时点击『我已完成本次干预』`;
+  }
+  return `请安静休息约 ${formatMmSs(minWaitSeconds)}，到时点击『我已完成本次干预』`;
+}
+
 export interface InterventionPanelProps {
   sessionNumberParam: string;
   initialParticipant?: ParticipantIdentity | null;
@@ -478,7 +491,7 @@ export function InterventionPanel({
               </div>
 
               <p className="mt-5 text-title-3-semibold leading-relaxed text-text-primary">
-                {GROUP3_INSTRUCTION}
+                {getGroup3InstructionText(minWaitSeconds)}
               </p>
 
               {/* Circular SVG Progress Ring */}

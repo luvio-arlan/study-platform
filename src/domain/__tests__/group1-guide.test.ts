@@ -23,6 +23,9 @@ describe("Group 1 verbatim remote intervention guide", () => {
 
     expect(getGroup1SessionGuide(1).theme).toBe("画云朵");
     expect(getGroup1SessionGuide(5).theme).toBe("爬山图");
+    expect(getGroup1SessionGuide(5).prompt).toBe(
+      "生活中难免会遇到像爬山一样吃力的事情。请想一想你目前正在面对的一件有压力、需要努力去克服的事，把它画成一座山：你现在爬到哪里了？路上有什么阻碍？山顶是什么样子？请把这幅「爬山图」画出来。",
+    );
     expect(getGroup1SessionGuide(8).theme).toBe("理想的一天");
   });
 
