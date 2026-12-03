@@ -29,6 +29,7 @@ import {
 import { assertParticipantConsented, isConsentRequiredForParticipant } from "./consent-service";
 import { db } from "./db";
 import { HttpError } from "./http";
+import { buildQingxinInterventionUrl } from "./qingxin-link";
 
 const CONFIG_ID = "singleton";
 const participantRecords = {
@@ -119,6 +120,7 @@ function participantProgress(participant: OverviewParticipant, config: PlatformC
   return computeParticipantProgress({
     batchSessionOrder: participant.batch.sessionOrder,
     followUpOpenAt: participant.batch.followUpOpenAt,
+    dailyUnlockEnabled: participant.batch.dailyUnlockEnabled,
     now,
     submissions: participant.questionnaireSubmissions.map((record) => ({ ...record, stepType: record.type })),
     interventions: participant.interventionRecords,
@@ -264,17 +266,17 @@ export function enterIntervention(sessionNumber: number) {
     const record = pending ?? await tx.interventionRecord.create({
       data: { participantId: participant.id, sessionNumber, enteredAt: now, attemptNumber: nextAttemptNumber(attempts) },
     });
-    const buildGroup2Url = (baseUrl: string) => {
-      try {
-        const parsed = new URL(baseUrl);
-        parsed.searchParams.set("code", participant.code);
-        parsed.searchParams.set("session", String(sessionNumber));
-        return parsed.toString();
-      } catch {
-        return baseUrl;
-      }
+    const urls = {
+      G1: config.group1Url,
+      G2: buildQingxinInterventionUrl({
+        baseUrl: config.group2Url,
+        participantCode: participant.code,
+        sessionNumber,
+        sessionOrder: participant.batch.sessionOrder,
+        secret: process.env.QINGXIN_LINK_SECRET,
+      }),
+      G3: null,
     };
-    const urls = { G1: config.group1Url, G2: buildGroup2Url(config.group2Url), G3: null };
     return {
       recordId: record.id,
       sessionNumber,
@@ -654,6 +656,7 @@ type BatchChanges = {
   followUpOpenAt?: Date | null;
   isDefault?: boolean;
   requireOnlineConsent?: boolean;
+  dailyUnlockEnabled?: boolean;
 };
 
 export async function createBatch(data: BatchChanges & { code: string; name: string; sessionOrder: number[] }) {

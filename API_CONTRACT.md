@@ -87,8 +87,8 @@ All step endpoints below first call `assertParticipantConsented(...)`: if the pa
 - `PATCH /api/admin/config`
   - Body: `{ group1Url?: string, group2Url?: string, anomalyThresholdMinutes?: number, anomalyMode?: "TRANSITION_GAPS" | "LITERAL_DOC", group3MinWaitSeconds?: number }`
   - `200 { config }`
-- `POST /api/admin/batches` — Body `{ code: string, name: string, sessionOrder: number[], followUpOpenAt?: string | null, isDefault?: boolean, requireOnlineConsent?: boolean }` → `201 { batch }`
-- `PATCH /api/admin/batches/[id]` — Body `{ name?: string, sessionOrder?: number[], followUpOpenAt?: string | null, isDefault?: boolean, requireOnlineConsent?: boolean }` → `200 { batch }`
+- `POST /api/admin/batches` — Body `{ code: string, name: string, sessionOrder: number[], followUpOpenAt?: string | null, isDefault?: boolean, requireOnlineConsent?: boolean, dailyUnlockEnabled?: boolean }` → `201 { batch }`
+- `PATCH /api/admin/batches/[id]` — Body `{ name?: string, sessionOrder?: number[], followUpOpenAt?: string | null, isDefault?: boolean, requireOnlineConsent?: boolean, dailyUnlockEnabled?: boolean }` → `200 { batch }`
 - `GET /api/admin/export?format=summary-csv|details-csv|json|consent-csv|consent-json&batchId=...`
   - Returns file download with proper `Content-Type` (`text/csv; charset=utf-8` or `application/json; charset=utf-8`), `Content-Disposition: attachment; filename="..."`, and `Cache-Control: no-store`.
   - Research data exports (`summary-csv`, `details-csv`, `json`) are strictly separated from consent signing records per ethics committee requirements:

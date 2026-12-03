@@ -509,7 +509,7 @@ export function AdminDashboard({ initialData }: AdminDashboardProps) {
 
             <TabPanel id="config" className="pt-2">
               <ConfigBatchesTab
-                key={`${config.group1Url}-${config.group2Url}-${config.anomalyThresholdMinutes}-${config.anomalyMode}-${config.group3MinWaitSeconds}-${batches.map((b) => `${b.id}:${b.sessionOrder.join(",")}:${b.followUpOpenAt ?? ""}:${b.isDefault}:${b.requireOnlineConsent}`).join("|")}`}
+                key={`${config.group1Url}-${config.group2Url}-${config.anomalyThresholdMinutes}-${config.anomalyMode}-${config.group3MinWaitSeconds}-${batches.map((b) => `${b.id}:${b.sessionOrder.join(",")}:${b.followUpOpenAt ?? ""}:${b.isDefault}:${b.requireOnlineConsent}:${b.dailyUnlockEnabled}`).join("|")}`}
                 config={config}
                 batches={batches}
                 onRefresh={() => fetchOverview(true)}

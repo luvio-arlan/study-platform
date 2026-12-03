@@ -108,6 +108,7 @@ export interface ParticipantProgress {
 export interface ComputeProgressInput {
   batchSessionOrder: readonly number[];
   followUpOpenAt: Date | string | null | undefined;
+  dailyUnlockEnabled?: boolean;
   now: Date | string;
   submissions: readonly SubmissionRecordInput[];
   interventions: readonly InterventionRecordInput[];
@@ -141,6 +142,24 @@ export class StepAccessError extends Error {
 }
 
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+function formatShanghaiDate(date: Date): string {
+  const p = getShanghaiParts(date);
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
+function nextShanghaiDate(date: Date): string {
+  const shifted = new Date(date.getTime() + SHANGHAI_OFFSET_MS);
+  const nextMidnightUtc =
+    Date.UTC(
+      shifted.getUTCFullYear(),
+      shifted.getUTCMonth(),
+      shifted.getUTCDate(),
+    ) + ONE_DAY_MS;
+  const next = new Date(nextMidnightUtc);
+  return `${next.getUTCFullYear()}-${pad2(next.getUTCMonth() + 1)}-${pad2(next.getUTCDate())}`;
+}
 
 function toDate(value: Date | string | null | undefined): Date | null {
   if (value === null || value === undefined) return null;
@@ -467,6 +486,7 @@ export function computeParticipantProgress(
   const steps: StepState[] = [];
   let allPriorCompleted = true;
   let firstIncompleteStepLabel: string | null = null;
+  let lastCompletedSessionPostAt: Date | null = null;
 
   for (const descriptor of orderedDescriptors) {
     const { type, sessionNumber } = descriptor;
@@ -509,6 +529,14 @@ export function computeParticipantProgress(
       lockReason = firstIncompleteStepLabel
         ? `请先完成前序步骤：${firstIncompleteStepLabel}`
         : "请先完成前序步骤";
+    } else if (
+      type === "SESSION_PRE" &&
+      input.dailyUnlockEnabled &&
+      lastCompletedSessionPostAt &&
+      formatShanghaiDate(nowDate) <= formatShanghaiDate(lastCompletedSessionPostAt)
+    ) {
+      status = "LOCKED";
+      lockReason = `每日限完成一节，下一节将于 ${nextShanghaiDate(lastCompletedSessionPostAt)} 00:00 开放`;
     } else if (type === "FOLLOW_UP") {
       if (!followUpOpenDate) {
         status = "LOCKED";
@@ -521,6 +549,10 @@ export function computeParticipantProgress(
       }
     } else {
       status = "AVAILABLE";
+    }
+
+    if (type === "SESSION_POST" && isCompleted && completedAt) {
+      lastCompletedSessionPostAt = completedAt;
     }
 
     if (!isCompleted && allPriorCompleted) {

@@ -31,6 +31,7 @@ interface BatchDraft {
   followUpLocal: string;
   isDefault: boolean;
   requireOnlineConsent: boolean;
+  dailyUnlockEnabled: boolean;
 }
 
 interface ConfigBatchesTabProps {
@@ -116,6 +117,7 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
     followUpLocal: isoToShanghaiDatetimeLocal(b.followUpOpenAt),
     isDefault: b.isDefault,
     requireOnlineConsent: b.requireOnlineConsent,
+    dailyUnlockEnabled: b.dailyUnlockEnabled,
   });
 
   const [batchDrafts, setBatchDrafts] = useState<Record<string, BatchDraft>>(() =>
@@ -129,6 +131,7 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
   const [newSessions, setNewSessions] = useState<number[]>([1, 2, 3, 4, 5, 6, 7, 8]);
   const [newFollowUpLocal, setNewFollowUpLocal] = useState("");
   const [newRequireOnlineConsent, setNewRequireOnlineConsent] = useState(true);
+  const [newDailyUnlockEnabled, setNewDailyUnlockEnabled] = useState(true);
   const [creatingBatch, setCreatingBatch] = useState(false);
 
   const isConfigDirty =
@@ -153,7 +156,8 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
     !sameNumberList(draft.sessionOrder, b.sessionOrder) ||
     draft.followUpLocal !== isoToShanghaiDatetimeLocal(b.followUpOpenAt) ||
     draft.isDefault !== b.isDefault ||
-    draft.requireOnlineConsent !== b.requireOnlineConsent;
+    draft.requireOnlineConsent !== b.requireOnlineConsent ||
+    draft.dailyUnlockEnabled !== b.dailyUnlockEnabled;
 
   const updateDraft = (id: string, b: AdminBatchRecord, patch: Partial<BatchDraft>) => {
     setBatchDrafts((prev) => ({ ...prev, [id]: { ...getDraft(b), ...patch } }));
@@ -220,6 +224,7 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
           followUpOpenAt: shanghaiDatetimeLocalToIso(draft.followUpLocal),
           isDefault: draft.isDefault,
           requireOnlineConsent: draft.requireOnlineConsent,
+          dailyUnlockEnabled: draft.dailyUnlockEnabled,
         }),
       });
       const payload = (await res.json().catch(() => ({}))) as { error?: string };
@@ -258,6 +263,7 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
           followUpOpenAt: shanghaiDatetimeLocalToIso(newFollowUpLocal),
           isDefault: false,
           requireOnlineConsent: newRequireOnlineConsent,
+          dailyUnlockEnabled: newDailyUnlockEnabled,
         }),
       });
       const payload = (await res.json().catch(() => ({}))) as { error?: string };
@@ -271,6 +277,7 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
       setNewSessions([1, 2, 3, 4, 5, 6, 7, 8]);
       setNewFollowUpLocal("");
       setNewRequireOnlineConsent(true);
+      setNewDailyUnlockEnabled(true);
       await onRefresh();
       close();
     } catch {
@@ -385,17 +392,31 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
                       onToggle={(sn) => updateDraft(batch.id, batch, { sessionOrder: toggleSessionInList(draft.sessionOrder, sn) })}
                     />
                   </div>
-                  <div className="rounded-xl border border-separator-border bg-background-secondary-default/40 px-4 py-3">
-                    <Checkbox
-                      size="sm"
-                      isSelected={draft.requireOnlineConsent}
-                      onChange={(selected) => updateDraft(batch.id, batch, { requireOnlineConsent: selected })}
-                    >
-                      要求线上签署知情同意书
-                    </Checkbox>
-                    <p className="mt-1 pl-5 text-caption-1-regular text-text-secondary">
-                      开启后，该批次被试登录后须先签署线上知情同意书才可进入基线；使用纸质同意书的预实验批次可关闭。
-                    </p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-xl border border-separator-border bg-background-secondary-default/40 px-4 py-3">
+                      <Checkbox
+                        size="sm"
+                        isSelected={draft.requireOnlineConsent}
+                        onChange={(selected) => updateDraft(batch.id, batch, { requireOnlineConsent: selected })}
+                      >
+                        要求线上签署知情同意书
+                      </Checkbox>
+                      <p className="mt-1 pl-5 text-caption-1-regular text-text-secondary">
+                        开启后，该批次被试登录后须先签署线上知情同意书才可进入基线；使用纸质同意书的预实验批次可关闭。
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-separator-border bg-background-secondary-default/40 px-4 py-3">
+                      <Checkbox
+                        size="sm"
+                        isSelected={draft.dailyUnlockEnabled}
+                        onChange={(selected) => updateDraft(batch.id, batch, { dailyUnlockEnabled: selected })}
+                      >
+                        每日限解锁一节（按北京时间自然日）
+                      </Checkbox>
+                      <p className="mt-1 pl-5 text-caption-1-regular text-text-secondary">
+                        开启后，完成一节的节后测量须等待次日 00:00 才解锁下一节，防止同日连续刷完多章。
+                      </p>
+                    </div>
                   </div>
                 </div>
 
@@ -446,17 +467,31 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
                 </div>
                 <SessionToggleGrid selected={newSessions} onToggle={(sn) => setNewSessions((prev) => toggleSessionInList(prev, sn))} />
               </div>
-              <div className="rounded-xl border border-separator-border bg-background-secondary-default/40 px-4 py-3">
-                <Checkbox
-                  size="sm"
-                  isSelected={newRequireOnlineConsent}
-                  onChange={setNewRequireOnlineConsent}
-                >
-                  要求线上签署知情同意书
-                </Checkbox>
-                <p className="mt-1 pl-5 text-caption-1-regular text-text-secondary">
-                  开启后，该批次被试登录后须先签署线上知情同意书才可进入基线；使用纸质同意书的预实验批次可关闭。
-                </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-separator-border bg-background-secondary-default/40 px-4 py-3">
+                  <Checkbox
+                    size="sm"
+                    isSelected={newRequireOnlineConsent}
+                    onChange={setNewRequireOnlineConsent}
+                  >
+                    要求线上签署知情同意书
+                  </Checkbox>
+                  <p className="mt-1 pl-5 text-caption-1-regular text-text-secondary">
+                    开启后，该批次被试登录后须先签署线上知情同意书才可进入基线；使用纸质同意书的预实验批次可关闭。
+                  </p>
+                </div>
+                <div className="rounded-xl border border-separator-border bg-background-secondary-default/40 px-4 py-3">
+                  <Checkbox
+                    size="sm"
+                    isSelected={newDailyUnlockEnabled}
+                    onChange={setNewDailyUnlockEnabled}
+                  >
+                    每日限解锁一节（按北京时间自然日）
+                  </Checkbox>
+                  <p className="mt-1 pl-5 text-caption-1-regular text-text-secondary">
+                    开启后，完成一节须待次日 00:00 才解锁下一节。
+                  </p>
+                </div>
               </div>
             </ModalBody>
             <ModalFooter>

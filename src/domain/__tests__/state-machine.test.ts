@@ -476,3 +476,154 @@ describe("getStepLabel group visibility", () => {
     expect(getStepLabel("INTERVENTION", 2, "G3")).toBe("第 2 节 · 干预");
   });
 });
+
+describe("computeParticipantProgress daily unlock (Asia/Shanghai calendar day)", () => {
+  const baseSubs = [
+    {
+      id: "b",
+      stepType: "BASELINE" as const,
+      sessionNumber: null,
+      openedAt: "2026-12-03T07:00:00Z", // 2026-12-03 15:00 CST
+      submittedAt: "2026-12-03T07:05:00Z",
+      isVoided: false,
+    },
+    {
+      id: "pre1",
+      stepType: "SESSION_PRE" as const,
+      sessionNumber: 1,
+      openedAt: "2026-12-03T07:06:00Z",
+      submittedAt: "2026-12-03T07:08:00Z",
+      isVoided: false,
+    },
+    {
+      id: "post1",
+      stepType: "SESSION_POST" as const,
+      sessionNumber: 1,
+      openedAt: "2026-12-03T07:25:00Z",
+      submittedAt: "2026-12-03T07:28:00Z", // 2026-12-03 15:28 CST
+      isVoided: false,
+    },
+  ];
+  const baseInts = [
+    {
+      id: "int1",
+      sessionNumber: 1,
+      enteredAt: "2026-12-03T07:09:00Z",
+      completedAt: "2026-12-03T07:24:00Z",
+      isVoided: false,
+    },
+  ];
+
+  it("allows BASELINE -> first session on the same day, then locks next session until next Shanghai midnight", () => {
+    // Baseline done -> Session 1 unlocks immediately same day
+    const afterBaseline = computeParticipantProgress({
+      batchSessionOrder: [1, 2, 5, 8],
+      followUpOpenAt: null,
+      dailyUnlockEnabled: true,
+      now: "2026-12-03T07:05:30Z",
+      submissions: [baseSubs[0]],
+      interventions: [],
+    });
+    expect(afterBaseline.sessions[0].pre.status).toBe("AVAILABLE");
+
+    // Session 1 completed on 2026-12-03 CST -> Session 2 locked at 23:59:59 CST (15:59:59Z)
+    const sameDayLate = computeParticipantProgress({
+      batchSessionOrder: [1, 2, 5, 8],
+      followUpOpenAt: null,
+      dailyUnlockEnabled: true,
+      now: "2026-12-03T15:59:59Z",
+      submissions: baseSubs,
+      interventions: baseInts,
+    });
+    expect(sameDayLate.sessions[1].pre.status).toBe("LOCKED");
+    expect(sameDayLate.sessions[1].pre.lockReason).toContain("2026-12-04 00:00");
+    expect(sameDayLate.nextStep).toBeNull();
+    expect(sameDayLate.overallStatus).toBe("IN_PROGRESS");
+    expect(() =>
+      assertCanOpenOrSubmitStep({
+        progress: sameDayLate,
+        stepType: "SESSION_PRE",
+        sessionNumber: 2,
+        action: "OPEN",
+      }),
+    ).toThrow(StepAccessError);
+
+    // At 2026-12-04 00:00:00 CST (2026-12-03T16:00:00Z) -> Session 2 unlocks
+    const nextDay = computeParticipantProgress({
+      batchSessionOrder: [1, 2, 5, 8],
+      followUpOpenAt: null,
+      dailyUnlockEnabled: true,
+      now: "2026-12-03T16:00:00Z",
+      submissions: baseSubs,
+      interventions: baseInts,
+    });
+    expect(nextDay.sessions[1].pre.status).toBe("AVAILABLE");
+    expect(nextDay.nextStep?.key).toBe("SESSION_PRE:2");
+  });
+
+  it("handles year rollover, pilot non-contiguous order [1,2,5,8], same-day POST_TEST, and disabled switch", () => {
+    const subsDec31 = [
+      ...baseSubs,
+      {
+        id: "pre2",
+        stepType: "SESSION_PRE" as const,
+        sessionNumber: 2,
+        openedAt: "2026-12-31T14:00:00Z",
+        submittedAt: "2026-12-31T14:05:00Z",
+        isVoided: false,
+      },
+      {
+        id: "post2",
+        stepType: "SESSION_POST" as const,
+        sessionNumber: 2,
+        openedAt: "2026-12-31T14:30:00Z",
+        submittedAt: "2026-12-31T14:35:00Z", // 2026-12-31 22:35 CST
+        isVoided: false,
+      },
+    ];
+    const intsDec31 = [
+      ...baseInts,
+      {
+        id: "int2",
+        sessionNumber: 2,
+        enteredAt: "2026-12-31T14:06:00Z",
+        completedAt: "2026-12-31T14:29:00Z",
+        isVoided: false,
+      },
+    ];
+
+    const lockedYearEnd = computeParticipantProgress({
+      batchSessionOrder: [1, 2, 5, 8],
+      followUpOpenAt: null,
+      dailyUnlockEnabled: true,
+      now: "2026-12-31T15:50:00Z", // 2026-12-31 23:50 CST
+      submissions: subsDec31,
+      interventions: intsDec31,
+    });
+    expect(lockedYearEnd.sessions[2].sessionNumber).toBe(5);
+    expect(lockedYearEnd.sessions[2].pre.status).toBe("LOCKED");
+    expect(lockedYearEnd.sessions[2].pre.lockReason).toContain("2027-01-01 00:00");
+
+    // Disabled switch unlocks immediately on the same day
+    const disabledSwitch = computeParticipantProgress({
+      batchSessionOrder: [1, 2, 5, 8],
+      followUpOpenAt: null,
+      dailyUnlockEnabled: false,
+      now: "2026-12-31T15:50:00Z",
+      submissions: subsDec31,
+      interventions: intsDec31,
+    });
+    expect(disabledSwitch.sessions[2].pre.status).toBe("AVAILABLE");
+
+    // Final session completed -> POST_TEST unlocks immediately same day
+    const afterFinalSession = computeParticipantProgress({
+      batchSessionOrder: [1],
+      followUpOpenAt: null,
+      dailyUnlockEnabled: true,
+      now: "2026-12-03T07:30:00Z",
+      submissions: baseSubs,
+      interventions: baseInts,
+    });
+    expect(afterFinalSession.postTest.status).toBe("AVAILABLE");
+  });
+});

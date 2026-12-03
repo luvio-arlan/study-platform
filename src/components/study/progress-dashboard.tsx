@@ -315,20 +315,51 @@ function SessionCard({
     );
   }
 
-  // Locked session: quiet compact row
+  const isDailyLocked = Boolean(
+    session.pre.status === "LOCKED" &&
+      session.pre.lockReason?.includes("00:00"),
+  );
+
+  // Locked session: quiet compact row (highlight next-day unlock time when waiting for tomorrow)
   return (
-    <section className="flex items-center justify-between gap-4 rounded-2xl border border-separator-border bg-background-secondary-default/55 px-5 py-3.5">
+    <section
+      className={cx(
+        "flex flex-col gap-2 rounded-2xl border px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4",
+        isDailyLocked
+          ? "border-separator-border bg-background-primary-default"
+          : "border-separator-border bg-background-secondary-default/55",
+      )}
+    >
       <div className="flex min-w-0 items-center gap-3">
-        <RiLock2Line
-          className="size-4 shrink-0 text-text-tertiary"
-          aria-hidden
-        />
-        <span className="truncate text-body-medium text-text-secondary">
+        {isDailyLocked ? (
+          <RiCalendarScheduleLine
+            className="size-4 shrink-0 text-accent-text"
+            aria-hidden
+          />
+        ) : (
+          <RiLock2Line
+            className="size-4 shrink-0 text-text-tertiary"
+            aria-hidden
+          />
+        )}
+        <span
+          className={cx(
+            "truncate text-body-medium",
+            isDailyLocked ? "text-text-primary" : "text-text-secondary",
+          )}
+        >
           {sessionTitle}
         </span>
       </div>
-      <span className="shrink-0 text-caption-1-medium text-text-tertiary">
-        未解锁
+      <span
+        className={cx(
+          "shrink-0 text-caption-1-medium",
+          isDailyLocked ? "text-accent-text" : "text-text-tertiary",
+        )}
+      >
+        {isDailyLocked && session.pre.lockReason
+          ? session.pre.lockReason
+          : "未解锁"}
       </span>
     </section>
   );
@@ -418,12 +449,20 @@ export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
   useEffect(() => {
     const submitted = searchParams.get("submitted");
     if (submitted) {
+      const hasNext = Boolean(data?.progress.nextStep);
+      const nextLocked = data?.progress.steps.find(
+        (step) => step.status === "LOCKED",
+      );
       toast.success("问卷提交成功", {
-        description: `${submitted}已保存，下一步已自动解锁。`,
+        description: hasNext
+          ? `${submitted}已保存，下一步已自动解锁。`
+          : nextLocked?.lockReason
+            ? `${submitted}已保存，${nextLocked.lockReason}。`
+            : `${submitted}已保存。`,
       });
       router.replace("/progress");
     }
-  }, [searchParams, router]);
+  }, [searchParams, router, data]);
 
   const handleStartStep = (step: StepState) => {
     router.push(stepToHref(step.type, step.sessionNumber));
@@ -490,6 +529,14 @@ export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
   const nextStep = progress.nextStep;
   const isAllCompleted = progress.overallStatus === "ALL_COMPLETED";
   const isWaitingFollowUp = progress.overallStatus === "POST_TEST_COMPLETED";
+  const nextDailyLockedStep =
+    !nextStep && !isAllCompleted && !isWaitingFollowUp
+      ? (progress.steps.find(
+          (step) =>
+            step.status === "LOCKED" &&
+            Boolean(step.lockReason?.includes("00:00")),
+        ) ?? null)
+      : null;
 
   return (
     <StudyShell participant={participant} maxWidthClassName="max-w-5xl">
@@ -511,7 +558,9 @@ export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
                     ? `下一步：${nextStep.label}`
                     : isAllCompleted
                       ? "您已完成本研究全部测量与随访任务，衷心感谢您的参与！"
-                      : "您已完成全部主流程任务，随访将在开放日期到达后自动解锁。"}
+                      : nextDailyLockedStep
+                        ? `今日章节已完成。${nextDailyLockedStep.lockReason}`
+                        : "您已完成全部主流程任务，随访将在开放日期到达后自动解锁。"}
                 </p>
               </div>
             </div>
@@ -525,6 +574,11 @@ export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
               >
                 {`开始${nextStep.label}`}
               </Button>
+            ) : nextDailyLockedStep ? (
+              <div className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl border border-separator-border bg-background-secondary-default px-4 text-body-semibold text-text-secondary">
+                <RiCalendarScheduleLine className="size-5 text-accent-text" aria-hidden />
+                等待次日 00:00 解锁
+              </div>
             ) : (
               <div className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-status-lime-background px-4 text-body-semibold text-status-lime-text">
                 <RiAwardLine className="size-5" aria-hidden />

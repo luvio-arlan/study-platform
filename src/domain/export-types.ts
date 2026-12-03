@@ -22,6 +22,7 @@ export interface ExportBatchRecord {
   sessionOrder: number[];
   followUpOpenAt: Date | string | null;
   isDefault?: boolean;
+  dailyUnlockEnabled?: boolean;
 }
 
 export interface ExportSubmissionRecord {

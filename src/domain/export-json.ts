@@ -60,6 +60,7 @@ export function buildExportJsonObject(
       const progress = computeParticipantProgress({
         batchSessionOrder,
         followUpOpenAt: batch?.followUpOpenAt ?? null,
+        dailyUnlockEnabled: batch?.dailyUnlockEnabled ?? false,
         now: dataset.exportedAt,
         submissions: pSubs,
         interventions: pInts,

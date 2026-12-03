@@ -67,6 +67,7 @@ export interface AdminBatchRecord {
   followUpOpenAtShanghai?: string | null;
   isDefault: boolean;
   requireOnlineConsent: boolean;
+  dailyUnlockEnabled: boolean;
   participantCount?: number;
 }
 

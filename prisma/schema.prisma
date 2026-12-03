@@ -45,6 +45,7 @@ model Batch {
   followUpOpenAt       DateTime?     @db.Timestamptz(3)
   isDefault            Boolean       @default(false)
   requireOnlineConsent Boolean       @default(true)
+  dailyUnlockEnabled   Boolean       @default(true)
   createdAt            DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt            DateTime      @updatedAt @db.Timestamptz(3)
   participants         Participant[]

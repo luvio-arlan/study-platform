@@ -63,6 +63,7 @@ export const batchCreate = z.object({
   followUpOpenAt: followUpOpenAt.optional(),
   isDefault: z.boolean().optional(),
   requireOnlineConsent: z.boolean().optional(),
+  dailyUnlockEnabled: z.boolean().optional(),
 });
 
 export const batchUpdate = batchCreate.omit({ code: true }).partial();
