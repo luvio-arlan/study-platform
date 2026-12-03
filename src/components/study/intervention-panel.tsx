@@ -258,7 +258,9 @@ export function InterventionPanel({
     toast.success("干预环节已完成", {
       description: "正在为您跳转至本节节后测量问卷。",
     });
-    router.push(`/questionnaire/session-post?session=${sessionNumber}`);
+    router.push(
+      `/questionnaire/session-post?session=${sessionNumber}&fromIntervention=1`,
+    );
     router.refresh();
   };
 

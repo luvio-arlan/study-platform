@@ -21,7 +21,6 @@ import { Button } from "@/components/base/buttons/button";
 import { ProgressBar } from "@/components/base/progress/progress";
 import { Skeleton, SkeletonText } from "@/components/base/skeleton/skeleton";
 import { SpinnerGlyph } from "@/components/base/spinner/spinner";
-import { toast } from "@/components/base/toast/toast";
 import {
   LikertSectionCard,
   VasSectionCard,
@@ -85,6 +84,7 @@ export function QuestionnaireForm({
   const stepType: QuestionnaireStepType | null =
     routeSlugToQuestionnaireType(stepSlug);
   const rawSessionParam = searchParams.get("session");
+  const fromIntervention = searchParams.get("fromIntervention") === "1";
   const sessionNumber = useMemo(() => {
     if (stepType !== "SESSION_PRE" && stepType !== "SESSION_POST") return null;
     if (!rawSessionParam || !/^\d+$/.test(rawSessionParam)) return null;
@@ -498,9 +498,6 @@ export function QuestionnaireForm({
         }
       }
 
-      toast.success("提交成功", {
-        description: `${stepLabel}已保存。`,
-      });
       router.push(`/progress?submitted=${encodeURIComponent(stepLabel)}`);
       router.refresh();
     } catch {
@@ -580,6 +577,28 @@ export function QuestionnaireForm({
       maxWidthClassName="max-w-6xl"
     >
       <div className="space-y-6">
+        {/* Post-Intervention Completion Guidance Banner */}
+        {fromIntervention &&
+        stepType === "SESSION_POST" &&
+        sessionNumber !== null ? (
+          <div
+            role="status"
+            className="flex items-start gap-3.5 rounded-2xl border border-accent-border bg-accent-surface px-5 py-4"
+          >
+            <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-status-lime-background text-status-lime-text">
+              <RiCheckboxCircleFill className="size-5" aria-hidden />
+            </span>
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-body-semibold text-text-primary">
+                你已完成第 {sessionNumber} 节干预环节
+              </p>
+              <p className="text-body-regular text-text-secondary">
+                建议立即完成下方的「第 {sessionNumber} 节 · 节后测量」问卷。
+              </p>
+            </div>
+          </div>
+        ) : null}
+
         {/* Questionnaire Header */}
         <section className="rounded-2xl border border-separator-border bg-background-primary-default px-6 py-6 shadow-xs sm:px-8 sm:py-7">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

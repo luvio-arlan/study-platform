@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   RiArrowDownSLine,
@@ -17,13 +17,14 @@ import { StatusDot } from "@/components/base/badges/status-dot";
 import { Button } from "@/components/base/buttons/button";
 import { ProgressBar } from "@/components/base/progress/progress";
 import { Skeleton, SkeletonText } from "@/components/base/skeleton/skeleton";
-import { toast } from "@/components/base/toast/toast";
 import { GroupBadge } from "@/components/study/group-badge";
+import { StepCompletionModal } from "@/components/study/step-completion-modal";
 import { StudyShell } from "@/components/study/study-shell";
 import {
   stepToHref,
   type StudyProgressResponse,
 } from "@/components/study/types";
+import { buildCompletionGuide } from "@/domain/completion-guide";
 import type {
   SessionProgressSummary,
   StepState,
@@ -377,6 +378,19 @@ export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
   );
   const [loading, setLoading] = useState(!initialData);
   const [error, setError] = useState<string | null>(null);
+  const submittedParam = searchParams.get("submitted");
+  const [completedStepLabel, setCompletedStepLabel] = useState<string | null>(
+    submittedParam,
+  );
+  const [prevSubmittedParam, setPrevSubmittedParam] = useState<string | null>(
+    submittedParam,
+  );
+  if (submittedParam !== prevSubmittedParam) {
+    setPrevSubmittedParam(submittedParam);
+    if (submittedParam) {
+      setCompletedStepLabel(submittedParam);
+    }
+  }
 
   const fetchProgress = useCallback(async (): Promise<{
     redirected?: boolean;
@@ -447,22 +461,14 @@ export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
   }, [fetchProgress, initialData, router]);
 
   useEffect(() => {
-    const submitted = searchParams.get("submitted");
-    if (submitted) {
-      const hasNext = Boolean(data?.progress.nextStep);
-      const nextLocked = data?.progress.steps.find(
-        (step) => step.status === "LOCKED",
-      );
-      toast.success("问卷提交成功", {
-        description: hasNext
-          ? `${submitted}已保存，下一步已自动解锁。`
-          : nextLocked?.lockReason
-            ? `${submitted}已保存，${nextLocked.lockReason}。`
-            : `${submitted}已保存。`,
-      });
-      router.replace("/progress");
-    }
-  }, [searchParams, router, data]);
+    if (!submittedParam) return;
+    router.replace("/progress");
+  }, [submittedParam, router]);
+
+  const completionGuide = useMemo(() => {
+    if (!completedStepLabel || !data) return null;
+    return buildCompletionGuide(completedStepLabel, data.progress);
+  }, [completedStepLabel, data]);
 
   const handleStartStep = (step: StepState) => {
     router.push(stepToHref(step.type, step.sessionNumber));
@@ -647,6 +653,12 @@ export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
           onStart={handleStartStep}
         />
       </div>
+
+      <StepCompletionModal
+        guide={completionGuide}
+        onClose={() => setCompletedStepLabel(null)}
+        onProceed={handleStartStep}
+      />
     </StudyShell>
   );
 }

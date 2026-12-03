@@ -17,7 +17,6 @@ import {
 import { Button } from "@/components/base/buttons/button";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { SpinnerGlyph } from "@/components/base/spinner/spinner";
-import { toast } from "@/components/base/toast/toast";
 import { StudyShell } from "@/components/study/study-shell";
 import { SzuEmblem } from "@/components/study/szu-brand";
 import type { ParticipantIdentity } from "@/components/study/types";
@@ -112,12 +111,9 @@ export function ConsentForm({ participant }: ConsentFormProps) {
         return;
       }
 
-      toast.success("已完成知情同意书签署", {
-        description: payload.signedAtShanghai
-          ? `编号 ${participant.code} · 签署时间 ${payload.signedAtShanghai}`
-          : "系统已记录您的签署信息，正在进入研究进度页。",
-      });
-      router.replace("/progress");
+      router.replace(
+        `/progress?submitted=${encodeURIComponent("知情同意书签署")}`,
+      );
       router.refresh();
     } catch {
       setError("网络连接异常，无法提交签署确认，请检查网络后重试。");
