@@ -276,4 +276,53 @@ describe("buildCompletionGuide", () => {
       nextStep: null,
     });
   });
+
+  it("guides G3 participants waiting for batch post-test open after baseline", () => {
+    const baselineOnly: SubmissionRecordInput[] = [
+      {
+        id: "g3-base",
+        stepType: "BASELINE",
+        sessionNumber: null,
+        openedAt: "2026-06-01T01:00:00Z",
+        submittedAt: "2026-06-01T01:05:00Z",
+        isVoided: false,
+      },
+    ];
+
+    const lockedProgress = computeParticipantProgress({
+      batchSessionOrder: [1, 2, 5, 8],
+      followUpOpenAt: null,
+      group3PostTestOpenAt: "2026-06-15T00:00:00Z",
+      now: "2026-06-01T01:10:00Z",
+      submissions: baselineOnly,
+      interventions: [],
+      group: "G3",
+    });
+
+    const lockedGuide = buildCompletionGuide("基线测量", lockedProgress);
+    expect(lockedGuide).toEqual({
+      kind: "wait-post-test",
+      badge: "基线已完成",
+      title: "你已完成「基线测量」",
+      nextLabel: "后测",
+      suggestion:
+        "你已完成基线测量！后测（结束问卷）将于 2026-06-15 08:00:00 开放",
+      primaryActionLabel: "好的，查看进度总览",
+      nextStep: null,
+    });
+
+    const openProgress = computeParticipantProgress({
+      batchSessionOrder: [1, 2, 5, 8],
+      followUpOpenAt: null,
+      group3PostTestOpenAt: "2026-06-01T00:00:00Z",
+      now: "2026-06-01T01:10:00Z",
+      submissions: baselineOnly,
+      interventions: [],
+      group: "G3",
+    });
+
+    const openGuide = buildCompletionGuide("基线测量", openProgress);
+    expect(openGuide.kind).toBe("next-step");
+    expect(openGuide.nextStep?.type).toBe("POST_TEST");
+  });
 });

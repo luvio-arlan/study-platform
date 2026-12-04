@@ -254,8 +254,8 @@ export function BatchCreateModal({
                 <SelectItem id="G2" textValue="组 2 · 倾心平台">
                   组 2 · 倾心平台
                 </SelectItem>
-                <SelectItem id="G3" textValue="组 3 · 安静休息">
-                  组 3 · 安静休息
+                <SelectItem id="G3" textValue="组 3 · 前后测对照">
+                  组 3 · 前后测对照
                 </SelectItem>
               </Select>
 

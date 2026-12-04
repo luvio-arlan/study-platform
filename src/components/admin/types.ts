@@ -65,6 +65,7 @@ export interface AdminBatchRecord {
   sessionOrder: number[];
   followUpOpenAt: string | null;
   followUpOpenAtShanghai?: string | null;
+  group3PostTestOpenAt: string | null;
   isDefault: boolean;
   requireOnlineConsent: boolean;
   dailyUnlockEnabled: boolean;

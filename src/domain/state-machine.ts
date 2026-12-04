@@ -108,6 +108,7 @@ export interface ParticipantProgress {
 export interface ComputeProgressInput {
   batchSessionOrder: readonly number[];
   followUpOpenAt: Date | string | null | undefined;
+  group3PostTestOpenAt?: Date | string | null | undefined;
   dailyUnlockEnabled?: boolean;
   now: Date | string;
   submissions: readonly SubmissionRecordInput[];
@@ -464,9 +465,11 @@ function countVoidedInterventions(
 export function computeParticipantProgress(
   input: ComputeProgressInput,
 ): ParticipantProgress {
-  const batchSessionOrder = [...input.batchSessionOrder];
+  const isGroup3 = input.group === "G3";
+  const batchSessionOrder = isGroup3 ? [] : [...input.batchSessionOrder];
   const nowDate = toDate(input.now) ?? new Date();
   const followUpOpenDate = toDate(input.followUpOpenAt);
+  const group3PostTestOpenDate = toDate(input.group3PostTestOpenAt);
 
   const orderedDescriptors: StepDescriptor[] = [
     { type: "BASELINE", sessionNumber: null },
@@ -537,6 +540,16 @@ export function computeParticipantProgress(
     ) {
       status = "LOCKED";
       lockReason = `每日限完成一节，下一节将于 ${nextShanghaiDate(lastCompletedSessionPostAt)} 00:00 开放`;
+    } else if (type === "POST_TEST" && isGroup3) {
+      if (!group3PostTestOpenDate) {
+        status = "LOCKED";
+        lockReason = "后测（结束问卷）尚未开放，请等待研究团队按批次通知开放";
+      } else if (nowDate.getTime() < group3PostTestOpenDate.getTime()) {
+        status = "LOCKED";
+        lockReason = `后测（结束问卷）将于 ${formatShanghaiTime(group3PostTestOpenDate)} 开放`;
+      } else {
+        status = "AVAILABLE";
+      }
     } else if (type === "FOLLOW_UP") {
       if (!followUpOpenDate) {
         status = "LOCKED";
@@ -671,9 +684,6 @@ export interface AssertStepAccessInput {
   stepType: StepType;
   sessionNumber?: number | null;
   action?: StepAction;
-  /**
-   * Optional: for Group 3 intervention SUBMIT check, validate minimum wait duration.
-   */
   group?: "G1" | "G2" | "G3";
   interventionEnteredAt?: Date | string | null;
   now?: Date | string;
@@ -694,12 +704,16 @@ export function checkCanOpenOrSubmitStep(
     (input.stepType === "SESSION_PRE" ||
       input.stepType === "INTERVENTION" ||
       input.stepType === "SESSION_POST") &&
-    (normalizedSession === null ||
+    (input.group === "G3" ||
+      normalizedSession === null ||
       !input.progress.batchSessionOrder.includes(normalizedSession))
   ) {
     return {
       allowed: false,
-      reason: "当前批次不包含该节次",
+      reason:
+        input.group === "G3"
+          ? "组 3 仅需完成基线、后测与随访，不含节次干预环节"
+          : "当前批次不包含该节次",
       step: null,
     };
   }
@@ -729,35 +743,6 @@ export function checkCanOpenOrSubmitStep(
       reason: step.lockReason ?? "该步骤尚未解锁",
       step,
     };
-  }
-
-  if (
-    input.action === "SUBMIT" &&
-    input.stepType === "INTERVENTION" &&
-    input.group === "G3" &&
-    (input.group3MinWaitSeconds ?? 0) > 0
-  ) {
-    const minWait = input.group3MinWaitSeconds ?? 0;
-    const enteredDate = toDate(input.interventionEnteredAt);
-    const nowDate = toDate(input.now) ?? new Date();
-    if (!enteredDate) {
-      return {
-        allowed: false,
-        reason: "尚未进入干预等待页面，无法提交完成",
-        step,
-      };
-    }
-    const elapsedSec = Math.floor(
-      (nowDate.getTime() - enteredDate.getTime()) / 1000,
-    );
-    if (elapsedSec < minWait) {
-      const remainingSec = minWait - elapsedSec;
-      return {
-        allowed: false,
-        reason: `请继续安静休息，还需等待 ${remainingSec} 秒后才可点击『我已完成』`,
-        step,
-      };
-    }
   }
 
   return {

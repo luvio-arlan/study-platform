@@ -18,6 +18,9 @@ export default async function InterventionPage({
   if (await isConsentRequiredForParticipant(session)) {
     redirect("/consent");
   }
+  if (session.group === "G3") {
+    redirect("/progress");
+  }
 
   const { sessionNumber } = await params;
   return (

@@ -325,59 +325,209 @@ describe("state machine sequential locking & voiding", () => {
     expect(withVoidedInt.sessions[0].post.status).toBe("LOCKED");
   });
 
-  it("enforces Group 3 minimum wait seconds on server-side SUBMIT check", () => {
-    const progress = computeParticipantProgress({
-      batchSessionOrder: [1],
-      followUpOpenAt: null,
-      now: "2026-06-01T01:20:00Z",
-      submissions: [
-        {
-          id: "b",
-          stepType: "BASELINE",
-          sessionNumber: null,
-          openedAt: "2026-06-01T01:00:00Z",
-          submittedAt: "2026-06-01T01:05:00Z",
-          isVoided: false,
-        },
-        {
-          id: "p1",
-          stepType: "SESSION_PRE",
+  it("simplifies Group 3 to BASELINE -> batch-controlled POST_TEST -> FOLLOW_UP with no sessions", () => {
+    const initial = computeParticipantProgress({
+      batchSessionOrder: [1, 2, 5, 8],
+      followUpOpenAt: "2026-06-20T00:00:00Z",
+      group3PostTestOpenAt: null,
+      dailyUnlockEnabled: true,
+      now: "2026-06-01T01:00:00Z",
+      submissions: [],
+      interventions: [],
+      group: "G3",
+    });
+
+    expect(initial.batchSessionOrder).toEqual([]);
+    expect(initial.sessions).toEqual([]);
+    expect(initial.steps.map((s) => s.type)).toEqual([
+      "BASELINE",
+      "POST_TEST",
+      "FOLLOW_UP",
+    ]);
+    expect(initial.totalCoreSteps).toBe(2);
+    expect(initial.totalSteps).toBe(3);
+    expect(initial.hasAnyTimingAnomaly).toBe(false);
+    expect(initial.baseline.status).toBe("AVAILABLE");
+    expect(initial.postTest.status).toBe("LOCKED");
+    expect(initial.followUp.status).toBe("LOCKED");
+
+    // G3 attempting any session step throws StepAccessError
+    for (const stepType of ["SESSION_PRE", "INTERVENTION", "SESSION_POST"] as const) {
+      expect(() =>
+        assertCanOpenOrSubmitStep({
+          progress: initial,
+          stepType,
           sessionNumber: 1,
-          openedAt: "2026-06-01T01:06:00Z",
-          submittedAt: "2026-06-01T01:10:00Z",
+          action: "OPEN",
+          group: "G3",
+        }),
+      ).toThrow(StepAccessError);
+    }
+
+    const baseSub: SubmissionRecordInput = {
+      id: "g3-base",
+      stepType: "BASELINE",
+      sessionNumber: null,
+      openedAt: "2026-06-01T01:00:00Z",
+      submittedAt: "2026-06-01T01:05:00Z",
+      isVoided: false,
+    };
+
+    // After BASELINE with group3PostTestOpenAt = null -> POST_TEST locked
+    const waitingUnconfigured = computeParticipantProgress({
+      batchSessionOrder: [1, 2, 5, 8],
+      followUpOpenAt: "2026-06-20T00:00:00Z",
+      group3PostTestOpenAt: null,
+      dailyUnlockEnabled: true,
+      now: "2026-06-01T01:10:00Z",
+      submissions: [baseSub],
+      interventions: [],
+      group: "G3",
+    });
+    expect(waitingUnconfigured.baseline.status).toBe("COMPLETED");
+    expect(waitingUnconfigured.postTest.status).toBe("LOCKED");
+    expect(waitingUnconfigured.postTest.lockReason).toContain("尚未开放");
+    expect(waitingUnconfigured.nextStep).toBeNull();
+    expect(waitingUnconfigured.overallStatus).toBe("IN_PROGRESS");
+
+    // Before scheduled group3PostTestOpenAt -> POST_TEST locked with formatted Shanghai time
+    const waitingScheduled = computeParticipantProgress({
+      batchSessionOrder: [1, 2, 5, 8],
+      followUpOpenAt: "2026-06-20T00:00:00Z",
+      group3PostTestOpenAt: "2026-06-10T00:00:00Z",
+      dailyUnlockEnabled: true,
+      now: "2026-06-09T23:59:59Z",
+      submissions: [baseSub],
+      interventions: [],
+      group: "G3",
+    });
+    expect(waitingScheduled.postTest.status).toBe("LOCKED");
+    expect(waitingScheduled.postTest.lockReason).toContain("2026-06-10 08:00:00");
+    expect(() =>
+      assertCanOpenOrSubmitStep({
+        progress: waitingScheduled,
+        stepType: "POST_TEST",
+        action: "OPEN",
+        group: "G3",
+      }),
+    ).toThrow(StepAccessError);
+
+    // At/after group3PostTestOpenAt -> POST_TEST unlocks (unaffected by dailyUnlockEnabled)
+    const postTestOpen = computeParticipantProgress({
+      batchSessionOrder: [1, 2, 5, 8],
+      followUpOpenAt: "2026-06-20T00:00:00Z",
+      group3PostTestOpenAt: "2026-06-10T00:00:00Z",
+      dailyUnlockEnabled: true,
+      now: "2026-06-10T00:00:00Z",
+      submissions: [baseSub],
+      interventions: [],
+      group: "G3",
+    });
+    expect(postTestOpen.postTest.status).toBe("AVAILABLE");
+    expect(postTestOpen.nextStep?.key).toBe("POST_TEST");
+
+    // Complete POST_TEST before followUpOpenAt -> FOLLOW_UP locked
+    const postSub: SubmissionRecordInput = {
+      id: "g3-post",
+      stepType: "POST_TEST",
+      sessionNumber: null,
+      openedAt: "2026-06-10T01:00:00Z",
+      submittedAt: "2026-06-10T01:10:00Z",
+      isVoided: false,
+    };
+    const waitingFollowUp = computeParticipantProgress({
+      batchSessionOrder: [1, 2, 5, 8],
+      followUpOpenAt: "2026-06-20T00:00:00Z",
+      group3PostTestOpenAt: "2026-06-10T00:00:00Z",
+      dailyUnlockEnabled: true,
+      now: "2026-06-15T00:00:00Z",
+      submissions: [baseSub, postSub],
+      interventions: [],
+      group: "G3",
+    });
+    expect(waitingFollowUp.overallStatus).toBe("POST_TEST_COMPLETED");
+    expect(waitingFollowUp.completedCoreSteps).toBe(2);
+    expect(waitingFollowUp.followUp.status).toBe("LOCKED");
+
+    // At followUpOpenAt -> FOLLOW_UP unlocks; completing FOLLOW_UP reaches ALL_COMPLETED
+    const followUpOpen = computeParticipantProgress({
+      batchSessionOrder: [1, 2, 5, 8],
+      followUpOpenAt: "2026-06-20T00:00:00Z",
+      group3PostTestOpenAt: "2026-06-10T00:00:00Z",
+      dailyUnlockEnabled: true,
+      now: "2026-06-20T00:00:00Z",
+      submissions: [baseSub, postSub],
+      interventions: [],
+      group: "G3",
+    });
+    expect(followUpOpen.overallStatus).toBe("FOLLOW_UP_OPEN");
+    expect(followUpOpen.followUp.status).toBe("AVAILABLE");
+
+    const allDone = computeParticipantProgress({
+      batchSessionOrder: [1, 2, 5, 8],
+      followUpOpenAt: "2026-06-20T00:00:00Z",
+      group3PostTestOpenAt: "2026-06-10T00:00:00Z",
+      dailyUnlockEnabled: true,
+      now: "2026-06-20T01:00:00Z",
+      submissions: [
+        baseSub,
+        postSub,
+        {
+          id: "g3-follow",
+          stepType: "FOLLOW_UP",
+          sessionNumber: null,
+          openedAt: "2026-06-20T00:10:00Z",
+          submittedAt: "2026-06-20T00:20:00Z",
           isVoided: false,
         },
       ],
       interventions: [],
+      group: "G3",
     });
+    expect(allDone.overallStatus).toBe("ALL_COMPLETED");
+    expect(allDone.completedTotalSteps).toBe(3);
 
-    // Only 600s elapsed when minWait is 1200s -> rejected
-    expect(() =>
-      assertCanOpenOrSubmitStep({
-        progress,
-        stepType: "INTERVENTION",
-        sessionNumber: 1,
-        action: "SUBMIT",
-        group: "G3",
-        interventionEnteredAt: "2026-06-01T01:10:00Z",
-        now: "2026-06-01T01:20:00Z",
-        group3MinWaitSeconds: 1200,
-      }),
-    ).toThrow(StepAccessError);
-
-    // 1200s elapsed -> allowed
-    expect(() =>
-      assertCanOpenOrSubmitStep({
-        progress,
-        stepType: "INTERVENTION",
-        sessionNumber: 1,
-        action: "SUBMIT",
-        group: "G3",
-        interventionEnteredAt: "2026-06-01T01:10:00Z",
-        now: "2026-06-01T01:30:00Z",
-        group3MinWaitSeconds: 1200,
-      }),
-    ).not.toThrow();
+    // G1 and G2 still run full sessions and unlock POST_TEST immediately regardless of group3PostTestOpenAt
+    for (const group of ["G1", "G2"] as const) {
+      const gProgress = computeParticipantProgress({
+        batchSessionOrder: [1],
+        followUpOpenAt: null,
+        group3PostTestOpenAt: null,
+        now: "2026-06-01T02:00:00Z",
+        group,
+        submissions: [
+          baseSub,
+          {
+            id: `${group}-pre1`,
+            stepType: "SESSION_PRE",
+            sessionNumber: 1,
+            openedAt: "2026-06-01T01:10:00Z",
+            submittedAt: "2026-06-01T01:12:00Z",
+            isVoided: false,
+          },
+          {
+            id: `${group}-post1`,
+            stepType: "SESSION_POST",
+            sessionNumber: 1,
+            openedAt: "2026-06-01T01:30:00Z",
+            submittedAt: "2026-06-01T01:35:00Z",
+            isVoided: false,
+          },
+        ],
+        interventions: [
+          {
+            id: `${group}-int1`,
+            sessionNumber: 1,
+            enteredAt: "2026-06-01T01:13:00Z",
+            completedAt: "2026-06-01T01:28:00Z",
+            isVoided: false,
+          },
+        ],
+      });
+      expect(gProgress.sessions).toHaveLength(1);
+      expect(gProgress.totalCoreSteps).toBe(5);
+      expect(gProgress.postTest.status).toBe("AVAILABLE");
+    }
   });
 });
 

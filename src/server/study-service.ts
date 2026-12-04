@@ -120,6 +120,7 @@ function participantProgress(participant: OverviewParticipant, config: PlatformC
   return computeParticipantProgress({
     batchSessionOrder: participant.batch.sessionOrder,
     followUpOpenAt: participant.batch.followUpOpenAt,
+    group3PostTestOpenAt: participant.batch.group3PostTestOpenAt,
     dailyUnlockEnabled: participant.batch.dailyUnlockEnabled,
     now,
     submissions: participant.questionnaireSubmissions.map((record) => ({ ...record, stepType: record.type })),
@@ -189,7 +190,13 @@ function nextAttemptNumber(records: readonly { attemptNumber: number }[]) {
 
 function questionnaireAttempt({ participant, progress }: StudyContext, step: QuestionnaireStep, action: "OPEN" | "SUBMIT") {
   const { type } = step;
-  const lockedStep = assertCanOpenOrSubmitStep({ progress, stepType: type, sessionNumber: step.sessionNumber, action });
+  const lockedStep = assertCanOpenOrSubmitStep({
+    progress,
+    stepType: type,
+    sessionNumber: step.sessionNumber,
+    action,
+    group: participant.group,
+  });
   const { sessionNumber } = lockedStep;
   const attempts = participant.questionnaireSubmissions.filter((record) => (
     record.type === type && record.sessionNumber === sessionNumber
@@ -654,6 +661,7 @@ type BatchChanges = {
   name?: string;
   sessionOrder?: number[];
   followUpOpenAt?: Date | null;
+  group3PostTestOpenAt?: Date | null;
   isDefault?: boolean;
   requireOnlineConsent?: boolean;
   dailyUnlockEnabled?: boolean;

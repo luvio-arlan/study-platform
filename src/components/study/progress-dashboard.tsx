@@ -535,8 +535,13 @@ export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
   const nextStep = progress.nextStep;
   const isAllCompleted = progress.overallStatus === "ALL_COMPLETED";
   const isWaitingFollowUp = progress.overallStatus === "POST_TEST_COMPLETED";
+  const isWaitingPostTest =
+    !nextStep &&
+    progress.baseline.status === "COMPLETED" &&
+    progress.postTest.status === "LOCKED" &&
+    progress.sessions.length === 0;
   const nextDailyLockedStep =
-    !nextStep && !isAllCompleted && !isWaitingFollowUp
+    !nextStep && !isAllCompleted && !isWaitingFollowUp && !isWaitingPostTest
       ? (progress.steps.find(
           (step) =>
             step.status === "LOCKED" &&
@@ -564,9 +569,12 @@ export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
                     ? `下一步：${nextStep.label}`
                     : isAllCompleted
                       ? "您已完成本研究全部测量与随访任务，衷心感谢您的参与！"
-                      : nextDailyLockedStep
-                        ? `今日章节已完成。${nextDailyLockedStep.lockReason}`
-                        : "您已完成全部主流程任务，随访将在开放日期到达后自动解锁。"}
+                      : isWaitingPostTest
+                        ? progress.postTest.lockReason ||
+                          "您已完成基线测量，后测（结束问卷）将在研究团队按批次开放后解锁。"
+                        : nextDailyLockedStep
+                          ? `今日章节已完成。${nextDailyLockedStep.lockReason}`
+                          : "您已完成全部主流程任务，随访将在开放日期到达后自动解锁。"}
                 </p>
               </div>
             </div>
@@ -580,6 +588,11 @@ export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
               >
                 {`开始${nextStep.label}`}
               </Button>
+            ) : isWaitingPostTest ? (
+              <div className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl border border-separator-border bg-background-secondary-default px-4 text-body-semibold text-text-secondary">
+                <RiCalendarScheduleLine className="size-5 text-accent-text" aria-hidden />
+                等待后测开放
+              </div>
             ) : nextDailyLockedStep ? (
               <div className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl border border-separator-border bg-background-secondary-default px-4 text-body-semibold text-text-secondary">
                 <RiCalendarScheduleLine className="size-5 text-accent-text" aria-hidden />
@@ -616,32 +629,38 @@ export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
         />
 
         {/* Configured Sessions */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between px-1 pt-1">
-            <h2 className="text-headline-semibold text-text-primary">
-              阶段干预与节次测量
-            </h2>
-            <span className="text-body-2-medium text-text-secondary tabular-nums">
-              {completedSessionCount} / {progress.sessions.length} 节
-            </span>
-          </div>
-
+        {progress.sessions.length > 0 ? (
           <div className="space-y-3">
-            {progress.sessions.map((session) => (
-              <SessionCard
-                key={session.sessionNumber}
-                session={session}
-                showTheme={participant.group === "G1"}
-                onStart={handleStartStep}
-              />
-            ))}
+            <div className="flex items-center justify-between px-1 pt-1">
+              <h2 className="text-headline-semibold text-text-primary">
+                阶段干预与节次测量
+              </h2>
+              <span className="text-body-2-medium text-text-secondary tabular-nums">
+                {completedSessionCount} / {progress.sessions.length} 节
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              {progress.sessions.map((session) => (
+                <SessionCard
+                  key={session.sessionNumber}
+                  session={session}
+                  showTheme={participant.group === "G1"}
+                  onStart={handleStartStep}
+                />
+              ))}
+            </div>
           </div>
-        </div>
+        ) : null}
 
         <MilestoneCard
           title="后测"
           step={progress.postTest}
           actionLabel="开始后测"
+          showLockReason={
+            progress.sessions.length === 0 &&
+            progress.baseline.status === "COMPLETED"
+          }
           onStart={handleStartStep}
         />
 

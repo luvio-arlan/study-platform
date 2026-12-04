@@ -6,7 +6,7 @@ const text = z.string().trim().min(1);
 const group = z.enum(ParticipantGroup);
 const sessionOrder = z.array(z.number().int().min(1).max(8)).min(1).max(8)
   .refine((order) => new Set(order).size === order.length, "节次不可重复");
-const followUpOpenAt = z.iso.datetime({ offset: true }).transform((value) => new Date(value)).nullable();
+const nullableDateTime = z.iso.datetime({ offset: true }).transform((value) => new Date(value)).nullable();
 const url = z.url({ protocol: /^https?$/ });
 const nonnegativeInt = z.number().int().min(0).max(2_147_483_647);
 
@@ -60,7 +60,8 @@ export const batchCreate = z.object({
   code: code.pipe(z.string().regex(/^[A-Z0-9][A-Z0-9_-]*$/)),
   name: text,
   sessionOrder,
-  followUpOpenAt: followUpOpenAt.optional(),
+  followUpOpenAt: nullableDateTime.optional(),
+  group3PostTestOpenAt: nullableDateTime.optional(),
   isDefault: z.boolean().optional(),
   requireOnlineConsent: z.boolean().optional(),
   dailyUnlockEnabled: z.boolean().optional(),

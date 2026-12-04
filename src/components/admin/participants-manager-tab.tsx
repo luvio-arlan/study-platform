@@ -324,7 +324,7 @@ export function ParticipantsManagerTab({
             <SelectItem id="ALL" textValue="全部组别">全部组别</SelectItem>
             <SelectItem id="G1" textValue="组 1 · TherAIssist">组 1 · TherAIssist</SelectItem>
             <SelectItem id="G2" textValue="组 2 · 倾心平台">组 2 · 倾心平台</SelectItem>
-            <SelectItem id="G3" textValue="组 3 · 安静休息">组 3 · 安静休息</SelectItem>
+            <SelectItem id="G3" textValue="组 3 · 前后测对照">组 3 · 前后测对照</SelectItem>
           </Select>
           <Select aria-label="按状态筛选" size="sm" selectedKey={stateFilter} onSelectionChange={(key) => setStateFilter(key as StateFilter)} className="w-full sm:w-44">
             <SelectItem id="ALL" textValue="全部状态">全部状态</SelectItem>

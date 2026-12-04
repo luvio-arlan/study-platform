@@ -2,6 +2,7 @@ import type { ParticipantProgress, StepState } from "./state-machine";
 
 export type CompletionGuideKind =
   | "next-step"
+  | "wait-post-test"
   | "daily-wait"
   | "wait-followup"
   | "all-done";
@@ -44,6 +45,22 @@ export function buildCompletionGuide(
   const isWaitingFollowUp = progress.overallStatus === "POST_TEST_COMPLETED";
 
   if (!isAllCompleted && !isWaitingFollowUp) {
+    if (
+      progress.baseline.status === "COMPLETED" &&
+      progress.postTest.status === "LOCKED" &&
+      progress.sessions.length === 0
+    ) {
+      return {
+        kind: "wait-post-test",
+        badge: "基线已完成",
+        title,
+        nextLabel: "后测",
+        suggestion: `你已完成基线测量！${progress.postTest.lockReason || "后测（结束问卷）将在研究团队按批次开放后解锁，请留意通知。"}`,
+        primaryActionLabel: "好的，查看进度总览",
+        nextStep: null,
+      };
+    }
+
     const nextDailyLockedStep = progress.steps.find(
       (step) =>
         step.status === "LOCKED" && Boolean(step.lockReason?.includes("00:00")),

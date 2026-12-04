@@ -21,6 +21,7 @@ export interface ExportBatchRecord {
   name: string;
   sessionOrder: number[];
   followUpOpenAt: Date | string | null;
+  group3PostTestOpenAt?: Date | string | null;
   isDefault?: boolean;
   dailyUnlockEnabled?: boolean;
 }
@@ -79,6 +80,7 @@ export interface ExportFieldNotes {
   interventionDurationNull: string;
   theraissistAccount: string;
   consent: string;
+  group3Flow: string;
 }
 
 export interface ExportJsonPayload {
@@ -94,6 +96,8 @@ export interface ExportJsonPayload {
     sessionOrder: number[];
     followUpOpenAtShanghai: string;
     followUpOpenAtIso: string;
+    group3PostTestOpenAtShanghai: string;
+    group3PostTestOpenAtIso: string;
     isDefault: boolean;
   }>;
   participants: Array<{

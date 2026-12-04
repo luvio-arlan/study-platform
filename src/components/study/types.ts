@@ -69,7 +69,7 @@ export const GROUP_CHIP_COLORS: Record<StudyGroup, ChipColor> = {
 export const GROUP_SHORT_NAMES: Record<StudyGroup, string> = {
   G1: "组 1 · TherAIssist",
   G2: "组 2 · 倾心平台",
-  G3: "组 3 · 安静休息",
+  G3: "组 3 · 前后测对照",
 };
 
 export const OVERALL_STATUS_META: Record<

@@ -47,10 +47,11 @@ All step endpoints below first call `assertParticipantConsented(...)`: if the pa
   - `200 { ok: true, externalClickedAt: string }`
 - `POST /api/study/intervention/complete` (requires participant auth)
   - Body: `{ sessionNumber: number }`
-  - Calls `assertCanOpenOrSubmitStep(...)` including Group 3 `group3MinWaitSeconds` check (`403` if wait time not reached or step locked).
+  - Calls `assertCanOpenOrSubmitStep(...)` (`403` if step locked, already completed, or participant is in Group 3).
   - For G1/G2, also verifies `externalClickedAt !== null` (returns `400` if not clicked yet).
   - Sets `completedAt = new Date()` on active unvoided `InterventionRecord`.
   - `200 { ok: true, completedAt: string, completedAtShanghai: string }`
+- Note on Group 3 (`G3`): Group 3 follows a simplified pre/post/follow-up flow (`BASELINE` → batch-controlled `POST_TEST` → `FOLLOW_UP`) with no session steps. Any `SESSION_PRE`, `INTERVENTION`, or `SESSION_POST` request by a `G3` participant is rejected with `403`, and `POST_TEST` unlocks only when the participant's batch `group3PostTestOpenAt` is set and `now >= group3PostTestOpenAt`.
 
 ## 4. Admin Auth
 - `POST /api/admin/auth/login` — Body `{ passcode: string }` → `200 { ok: true }` or `401`
@@ -87,11 +88,11 @@ All step endpoints below first call `assertParticipantConsented(...)`: if the pa
 - `PATCH /api/admin/config`
   - Body: `{ group1Url?: string, group2Url?: string, anomalyThresholdMinutes?: number, anomalyMode?: "TRANSITION_GAPS" | "LITERAL_DOC", group3MinWaitSeconds?: number }`
   - `200 { config }`
-- `POST /api/admin/batches` — Body `{ code: string, name: string, sessionOrder: number[], followUpOpenAt?: string | null, isDefault?: boolean, requireOnlineConsent?: boolean, dailyUnlockEnabled?: boolean }` → `201 { batch }`
-- `PATCH /api/admin/batches/[id]` — Body `{ name?: string, sessionOrder?: number[], followUpOpenAt?: string | null, isDefault?: boolean, requireOnlineConsent?: boolean, dailyUnlockEnabled?: boolean }` → `200 { batch }`
+- `POST /api/admin/batches` — Body `{ code: string, name: string, sessionOrder: number[], followUpOpenAt?: string | null, group3PostTestOpenAt?: string | null, isDefault?: boolean, requireOnlineConsent?: boolean, dailyUnlockEnabled?: boolean }` → `201 { batch }`
+- `PATCH /api/admin/batches/[id]` — Body `{ name?: string, sessionOrder?: number[], followUpOpenAt?: string | null, group3PostTestOpenAt?: string | null, isDefault?: boolean, requireOnlineConsent?: boolean, dailyUnlockEnabled?: boolean }` → `200 { batch }`
 - `GET /api/admin/export?format=summary-csv|details-csv|json|consent-csv|consent-json&batchId=...`
   - Returns file download with proper `Content-Type` (`text/csv; charset=utf-8` or `application/json; charset=utf-8`), `Content-Disposition: attachment; filename="..."`, and `Cache-Control: no-store`.
   - Research data exports (`summary-csv`, `details-csv`, `json`) are strictly separated from consent signing records per ethics committee requirements:
-    - `summary-csv` includes `theraissistAccount` right after `isActive` and omits consent signing fields.
-    - `json` includes top-level `fieldNotes` (`rawAnswersVsScores`, `interventionDurationNull`, `theraissistAccount`, `consent`) before `configSnapshot`, and each `participants[*]` item includes `theraissistAccount` (`string | null`) without merging consent signing records.
+    - `summary-csv` includes `theraissistAccount` right after `isActive` and omits consent signing fields. For `G3` participants, `totalCoreSteps = 2`, all session columns are empty, and `hasAnyTimingAnomaly = false`.
+    - `json` includes top-level `fieldNotes` (`rawAnswersVsScores`, `interventionDurationNull`, `theraissistAccount`, `consent`, `group3Flow`) before `configSnapshot`, each batch includes `group3PostTestOpenAtShanghai` / `group3PostTestOpenAtIso`, and each `participants[*]` item includes `theraissistAccount` (`string | null`) without merging consent signing records (`G3` has `totalCoreSteps = 2` and `sessionTimings = []`).
   - Independent consent signing exports (`consent-csv` → `study-consent-records.csv`, `consent-json` → `study-consent-records.json`) contain only `participantCode`, Shanghai + ISO `signedAt`, and `consentVersion` (optionally filtered by `batchId` codes without mixing questionnaire or intervention data).

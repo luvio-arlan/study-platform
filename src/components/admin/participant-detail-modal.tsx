@@ -114,6 +114,7 @@ export function ParticipantDetailModal({
   const statusMeta = OVERALL_STATUS_META[participant.progress.overallStatus];
   const statusDotColor = OVERALL_STATUS_DOT_COLOR[participant.progress.overallStatus];
   const canDelete = canDeleteParticipant(participant) && Boolean(onDeleteParticipant);
+  const isGroup3 = participant.group === "G3";
 
   const sortedSubmissions: AdminSubmissionRecord[] = [...participant.submissions].sort(
     (a, b) => new Date(b.openedAt).getTime() - new Date(a.openedAt).getTime(),
@@ -139,7 +140,11 @@ export function ParticipantDetailModal({
                   {!participant.isActive ? <Chip variant="caption" color="rose">已停用</Chip> : null}
                 </span>
               }
-              description={`${participant.batchName}（${participant.batchCode}） · 主流程 ${participant.progress.completedCoreSteps}/${participant.progress.totalCoreSteps} 步`}
+              description={
+                isGroup3
+                  ? `${participant.batchName}（${participant.batchCode}） · 仅前后测与随访（${participant.progress.completedTotalSteps}/${participant.progress.totalSteps} 份问卷）`
+                  : `${participant.batchName}（${participant.batchCode}） · 主流程 ${participant.progress.completedCoreSteps}/${participant.progress.totalCoreSteps} 步`
+              }
               closeLabel="关闭详情"
             />
 
@@ -171,68 +176,74 @@ export function ParticipantDetailModal({
                 ) : null}
               </div>
 
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-headline-semibold text-text-primary">节次时序核查</h3>
-                  <span className="text-caption-1-medium text-text-secondary tabular-nums">{participant.sessionTimings.length} 节</span>
+              {isGroup3 ? (
+                <div className="rounded-2xl border border-separator-border bg-background-secondary-default/55 px-4 py-3.5 text-body-2-regular leading-relaxed text-text-secondary">
+                  组 3 为前后测对照组，仅完成基线、后测（结束问卷）与随访问卷，不含节次干预与节次时序记录，无节次记录属正常情况。
                 </div>
-                {participant.sessionTimings.length === 0 ? (
-                  <p className="rounded-2xl border border-separator-border bg-background-secondary-default/50 px-4 py-3 text-body-regular text-text-secondary">
-                    当前批次尚无节次时序记录。
-                  </p>
-                ) : (
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {participant.sessionTimings.map((entry) => {
-                      const t = normalizeSessionTiming(entry);
-                      const theme = entry.theme ?? getSessionTheme(t.sessionNumber);
-                      return (
-                        <div
-                          key={t.sessionNumber}
-                          className={cx(
-                            "rounded-2xl border p-4",
-                            t.isAnomaly
-                              ? "border-border-error-default bg-background-tertiary-error/45"
-                              : "border-separator-border bg-background-primary-default",
-                          )}
-                        >
-                          <div className="mb-2.5 flex items-center justify-between gap-2">
-                            <p className="text-body-medium font-semibold text-text-primary">第 {t.sessionNumber} 节 · {theme}</p>
-                            {t.isAnomaly ? (
-                              <Chip variant="caption" color="rose" className="gap-1">
-                                <RiAlertFill className="size-3" aria-hidden />时序异常
-                              </Chip>
-                            ) : (
-                              <span className="text-caption-1-regular text-text-tertiary">正常</span>
-                            )}
-                          </div>
-                          <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-caption-1-regular">
-                            <div>
-                              <dt className="text-text-tertiary">节前提交→进干预</dt>
-                              <dd className={cx("tabular-nums", t.isPreToInterventionAnomaly ? "text-caption-1-semibold text-text-error-primary" : "text-text-primary")}>
-                                {formatSecondsShort(t.preSubmitToInterventionEnterSec)}
-                              </dd>
-                            </div>
-                            <div>
-                              <dt className="text-text-tertiary">干预持续</dt>
-                              <dd className="text-text-primary tabular-nums">{formatSecondsShort(t.interventionDurationSec)}</dd>
-                            </div>
-                            <div>
-                              <dt className="text-text-tertiary">节前提交→干预完</dt>
-                              <dd className="text-text-primary tabular-nums">{formatSecondsShort(t.preSubmitToInterventionCompleteSec)}</dd>
-                            </div>
-                            <div>
-                              <dt className="text-text-tertiary">干预完→节后打开</dt>
-                              <dd className={cx("tabular-nums", t.isInterventionToPostAnomaly ? "text-caption-1-semibold text-text-error-primary" : "text-text-primary")}>
-                                {formatSecondsShort(t.interventionCompleteToPostOpenSec)}
-                              </dd>
-                            </div>
-                          </dl>
-                        </div>
-                      );
-                    })}
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-headline-semibold text-text-primary">节次时序核查</h3>
+                    <span className="text-caption-1-medium text-text-secondary tabular-nums">{participant.sessionTimings.length} 节</span>
                   </div>
-                )}
-              </div>
+                  {participant.sessionTimings.length === 0 ? (
+                    <p className="rounded-2xl border border-separator-border bg-background-secondary-default/50 px-4 py-3 text-body-regular text-text-secondary">
+                      当前批次尚无节次时序记录。
+                    </p>
+                  ) : (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {participant.sessionTimings.map((entry) => {
+                        const t = normalizeSessionTiming(entry);
+                        const theme = entry.theme ?? getSessionTheme(t.sessionNumber);
+                        return (
+                          <div
+                            key={t.sessionNumber}
+                            className={cx(
+                              "rounded-2xl border p-4",
+                              t.isAnomaly
+                                ? "border-border-error-default bg-background-tertiary-error/45"
+                                : "border-separator-border bg-background-primary-default",
+                            )}
+                          >
+                            <div className="mb-2.5 flex items-center justify-between gap-2">
+                              <p className="text-body-medium font-semibold text-text-primary">第 {t.sessionNumber} 节 · {theme}</p>
+                              {t.isAnomaly ? (
+                                <Chip variant="caption" color="rose" className="gap-1">
+                                  <RiAlertFill className="size-3" aria-hidden />时序异常
+                                </Chip>
+                              ) : (
+                                <span className="text-caption-1-regular text-text-tertiary">正常</span>
+                              )}
+                            </div>
+                            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-caption-1-regular">
+                              <div>
+                                <dt className="text-text-tertiary">节前提交→进干预</dt>
+                                <dd className={cx("tabular-nums", t.isPreToInterventionAnomaly ? "text-caption-1-semibold text-text-error-primary" : "text-text-primary")}>
+                                  {formatSecondsShort(t.preSubmitToInterventionEnterSec)}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt className="text-text-tertiary">干预持续</dt>
+                                <dd className="text-text-primary tabular-nums">{formatSecondsShort(t.interventionDurationSec)}</dd>
+                              </div>
+                              <div>
+                                <dt className="text-text-tertiary">节前提交→干预完</dt>
+                                <dd className="text-text-primary tabular-nums">{formatSecondsShort(t.preSubmitToInterventionCompleteSec)}</dd>
+                              </div>
+                              <div>
+                                <dt className="text-text-tertiary">干预完→节后打开</dt>
+                                <dd className={cx("tabular-nums", t.isInterventionToPostAnomaly ? "text-caption-1-semibold text-text-error-primary" : "text-text-primary")}>
+                                  {formatSecondsShort(t.interventionCompleteToPostOpenSec)}
+                                </dd>
+                              </div>
+                            </dl>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <Divider />
 
@@ -301,58 +312,64 @@ export function ParticipantDetailModal({
                 )}
               </div>
 
-              <Divider />
+              {!isGroup3 || sortedInterventions.length > 0 ? (
+                <>
+                  <Divider />
 
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-headline-semibold text-text-primary">干预记录（含已作废）</h3>
-                  <span className="text-caption-1-medium text-text-secondary tabular-nums">共 {sortedInterventions.length} 条</span>
-                </div>
-                {sortedInterventions.length === 0 ? (
-                  <p className="rounded-2xl border border-separator-border bg-background-secondary-default/50 px-4 py-3 text-body-regular text-text-secondary">
-                    暂无干预环节记录。
-                  </p>
-                ) : (
-                  <div className="space-y-2.5">
-                    {sortedInterventions.map((item) => {
-                      const label = getStepLabel("INTERVENTION", item.sessionNumber);
-                      return (
-                        <div key={item.id} className={cx("rounded-2xl border border-separator-border p-4", item.isVoided ? "bg-background-secondary-default/65 opacity-80" : "bg-background-primary-default")}>
-                          <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div className="min-w-0 space-y-1.5">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <p className="text-body-medium font-semibold text-text-primary">{label}</p>
-                                {item.isVoided ? (
-                                  <Chip variant="caption" color="rose">已作废</Chip>
-                                ) : item.completedAt ? (
-                                  <Chip variant="caption" color="lime">已完成</Chip>
-                                ) : (
-                                  <Chip variant="caption" color="soft">进行中</Chip>
-                                )}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-headline-semibold text-text-primary">
+                        {isGroup3 ? "历史干预记录（存档）" : "干预记录（含已作废）"}
+                      </h3>
+                      <span className="text-caption-1-medium text-text-secondary tabular-nums">共 {sortedInterventions.length} 条</span>
+                    </div>
+                    {sortedInterventions.length === 0 ? (
+                      <p className="rounded-2xl border border-separator-border bg-background-secondary-default/50 px-4 py-3 text-body-regular text-text-secondary">
+                        暂无干预环节记录。
+                      </p>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {sortedInterventions.map((item) => {
+                          const label = getStepLabel("INTERVENTION", item.sessionNumber);
+                          return (
+                            <div key={item.id} className={cx("rounded-2xl border border-separator-border p-4", item.isVoided ? "bg-background-secondary-default/65 opacity-80" : "bg-background-primary-default")}>
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div className="min-w-0 space-y-1.5">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <p className="text-body-medium font-semibold text-text-primary">{label}</p>
+                                    {item.isVoided ? (
+                                      <Chip variant="caption" color="rose">已作废</Chip>
+                                    ) : item.completedAt ? (
+                                      <Chip variant="caption" color="lime">已完成</Chip>
+                                    ) : (
+                                      <Chip variant="caption" color="soft">进行中</Chip>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-caption-1-regular text-text-secondary tabular-nums">
+                                    <span>进入：{resolveTime(item.enteredAtShanghai, item.enteredAt)}</span>
+                                    <span>外链点击：{resolveTime(item.externalClickedAtShanghai, item.externalClickedAt)}</span>
+                                    <span>完成：{resolveTime(item.completedAtShanghai, item.completedAt)}</span>
+                                  </div>
+                                  {item.isVoided ? (
+                                    <p className="text-caption-1-medium text-text-error-primary">
+                                      作废原因：{item.voidReason || "—"}（{resolveTime(item.voidedAtShanghai, item.voidedAt)}）
+                                    </p>
+                                  ) : null}
+                                </div>
+                                {!item.isVoided ? (
+                                  <Button variant="secondary" size="small" leadingIcon={RiRefreshLine} onClick={() => { setVoidTarget({ targetType: "INTERVENTION", recordId: item.id, label }); setVoidReason(""); }}>
+                                    作废重填
+                                  </Button>
+                                ) : null}
                               </div>
-                              <div className="flex flex-wrap gap-x-4 gap-y-1 text-caption-1-regular text-text-secondary tabular-nums">
-                                <span>进入：{resolveTime(item.enteredAtShanghai, item.enteredAt)}</span>
-                                <span>外链点击：{resolveTime(item.externalClickedAtShanghai, item.externalClickedAt)}</span>
-                                <span>完成：{resolveTime(item.completedAtShanghai, item.completedAt)}</span>
-                              </div>
-                              {item.isVoided ? (
-                                <p className="text-caption-1-medium text-text-error-primary">
-                                  作废原因：{item.voidReason || "—"}（{resolveTime(item.voidedAtShanghai, item.voidedAt)}）
-                                </p>
-                              ) : null}
                             </div>
-                            {!item.isVoided ? (
-                              <Button variant="secondary" size="small" leadingIcon={RiRefreshLine} onClick={() => { setVoidTarget({ targetType: "INTERVENTION", recordId: item.id, label }); setVoidReason(""); }}>
-                                作废重填
-                              </Button>
-                            ) : null}
-                          </div>
-                        </div>
-                      );
-                    })}
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                </>
+              ) : null}
             </ModalBody>
 
             <ModalFooter>

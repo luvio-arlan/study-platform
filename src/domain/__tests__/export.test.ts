@@ -240,6 +240,14 @@ describe("CSV escaping & export serializers", () => {
 
     expect(secondByHeader.participantCode).toBe("G3-P01");
     expect(secondByHeader.theraissistAccount).toBe("");
+    expect(secondByHeader.totalCoreSteps).toBe("2");
+    expect(secondByHeader.completedCoreSteps).toBe("0");
+    expect(secondByHeader.hasAnyTimingAnomaly).toBe("false");
+    expect(secondByHeader.s1_theme).toBe("");
+    expect(secondByHeader.s1_pre_panasPA).toBe("");
+    expect(secondByHeader.s1_isTimingAnomaly).toBe("");
+    expect(secondByHeader.s2_theme).toBe("");
+    expect(secondByHeader.s2_isTimingAnomaly).toBe("");
 
     // Baseline valid scores: SCC all 3 -> 36; PSS all 2 (m=1 -> 6*1 + 4*3 = 18); UWES all 5 -> 9*4 = 36, mean = 4
     expect(byHeader.baseline_submittedAt_shanghai).toBe("2026-06-01 09:05:00");
@@ -329,8 +337,12 @@ describe("CSV escaping & export serializers", () => {
     expect(parsed.fieldNotes.consent).toBe(
       "根据伦理委员会「签字同意部分不存入研究数据」要求，知情同意书电子签署记录与问卷/干预研究数据分表独立存储，不在本文件中合并；请通过管理端「知情同意签署记录（独立导出）」获取（含被试编号、签署时间、同意书版本号）。",
     );
+    expect(parsed.fieldNotes.group3Flow).toContain("totalCoreSteps = 2");
+    expect(parsed.fieldNotes.group3Flow).toContain("sessionTimings = []");
     expect(parsed.configSnapshot.anomalyMode).toBe("TRANSITION_GAPS");
     expect(parsed.batches).toHaveLength(1);
+    expect(parsed.batches[0].group3PostTestOpenAtShanghai).toBe("");
+    expect(parsed.batches[0].group3PostTestOpenAtIso).toBe("");
     expect(parsed.participants).toHaveLength(2);
     expect(parsed.participants[0].theraissistAccount).toBe("draw_g1_01");
     expect("consent" in parsed.participants[0]).toBe(false);
@@ -341,7 +353,72 @@ describe("CSV escaping & export serializers", () => {
       true,
     );
     expect(parsed.participants[1].theraissistAccount).toBeNull();
+    expect(parsed.participants[1].totalCoreSteps).toBe(2);
+    expect(parsed.participants[1].sessionTimings).toEqual([]);
+    expect(parsed.participants[1].hasAnyTimingAnomaly).toBe(false);
     expect("consent" in parsed.participants[1]).toBe(false);
+  });
+
+  it("exports G3 participants with baseline/post-test scores, batch post-test open time, empty session cells, and no anomaly", () => {
+    const g3Dataset: ExportDataset = {
+      ...sampleDataset,
+      batches: [
+        {
+          ...sampleDataset.batches[0],
+          group3PostTestOpenAt: "2026-06-04T00:00:00Z",
+        },
+      ],
+      participants: [sampleDataset.participants[1]],
+      submissions: [
+        {
+          id: "g3-base",
+          participantId: "p-2",
+          stepType: "BASELINE",
+          sessionNumber: null,
+          openedAt: "2026-06-01T01:00:00Z",
+          submittedAt: "2026-06-01T01:05:00Z",
+          answers: buildFullLongAnswers(3, 2, 5),
+          isVoided: false,
+          voidReason: null,
+          voidedAt: null,
+        },
+        {
+          id: "g3-post",
+          participantId: "p-2",
+          stepType: "POST_TEST",
+          sessionNumber: null,
+          openedAt: "2026-06-04T01:00:00Z",
+          submittedAt: "2026-06-04T01:08:00Z",
+          answers: buildFullLongAnswers(4, 2, 6),
+          isVoided: false,
+          voidReason: null,
+          voidedAt: null,
+        },
+      ],
+      interventions: [],
+    };
+
+    const [headers, row] = parseCsv(buildSummaryCsv(g3Dataset));
+    const byHeader = Object.fromEntries(headers.map((h, i) => [h, row[i]]));
+    expect(byHeader.participantCode).toBe("G3-P01");
+    expect(byHeader.totalCoreSteps).toBe("2");
+    expect(byHeader.completedCoreSteps).toBe("2");
+    expect(byHeader.overallStatus).toBe("POST_TEST_COMPLETED");
+    expect(byHeader.hasAnyTimingAnomaly).toBe("false");
+    expect(byHeader.s1_theme).toBe("");
+    expect(byHeader.s1_isTimingAnomaly).toBe("");
+    expect(byHeader.s2_theme).toBe("");
+    expect(byHeader.s2_isTimingAnomaly).toBe("");
+    expect(byHeader.baseline_sccTotal).toBe("36");
+    expect(byHeader.postTest_uwesMean).toBe("5");
+
+    const parsed = JSON.parse(buildExportJson(g3Dataset));
+    expect(parsed.batches[0].group3PostTestOpenAtShanghai).toBe("2026-06-04 08:00:00");
+    expect(parsed.batches[0].group3PostTestOpenAtIso).toBe("2026-06-04T08:00:00+08:00");
+    expect(parsed.participants[0].totalCoreSteps).toBe(2);
+    expect(parsed.participants[0].completedCoreSteps).toBe(2);
+    expect(parsed.participants[0].sessionTimings).toEqual([]);
+    expect(parsed.participants[0].hasAnyTimingAnomaly).toBe(false);
   });
 
   it("builds independent consent CSV and JSON exports strictly separated from research data", () => {
@@ -468,12 +545,12 @@ describe("CSV escaping & export serializers", () => {
     const voidedColumn = summaryHeader.indexOf("voidedRecordCount");
     expect(summaryRows.every((row) => row[voidedColumn] === "2")).toBe(true);
 
-    // Golden digests updated after separating consent records from research exports (retaining theraissistAccount & updated JSON fieldNotes).
+    // Golden digests updated after adding fieldNotes.group3Flow and batch group3PostTestOpenAt fields to JSON export.
     const sha256 = (output: string) => createHash("sha256").update(output).digest("hex");
     expect({ summary: sha256(summary), details: sha256(details), json: sha256(json) }).toEqual({
       summary: "9b982f3cec54d48d0bfba397538c059f9f32951e5677520a1138a3481d3703bf",
       details: "30157cca885cb1c01cf802fcdc2cf6d951845c9a28b1113c3124a779e0650f42",
-      json: "dc21fef8b2202b6fbfe20c2b195b1fbfc3ee84824c220daedca1c738ac481b9c",
+      json: "8988b13d26784e9803d90980fd636b752aab28af54303bf3d721c40804e758f6",
     });
   });
 });

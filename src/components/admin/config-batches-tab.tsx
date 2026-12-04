@@ -29,6 +29,7 @@ interface BatchDraft {
   name: string;
   sessionOrder: number[];
   followUpLocal: string;
+  group3PostTestLocal: string;
   isDefault: boolean;
   requireOnlineConsent: boolean;
   dailyUnlockEnabled: boolean;
@@ -103,18 +104,29 @@ function SessionToggleGrid({
   );
 }
 
+function getGroup3PostTestStatus(localValue: string): {
+  label: string;
+  color: "lime" | "blue" | "neutral";
+} {
+  const iso = shanghaiDatetimeLocalToIso(localValue);
+  if (!iso) return { label: "未开放", color: "neutral" };
+  return new Date(iso).getTime() <= Date.now()
+    ? { label: "已开放", color: "lime" }
+    : { label: "定时开放", color: "blue" };
+}
+
 export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTabProps) {
   const [group1Url, setGroup1Url] = useState(config.group1Url);
   const [group2Url, setGroup2Url] = useState(config.group2Url);
   const [anomalyThresholdMinutes, setAnomalyThresholdMinutes] = useState(String(config.anomalyThresholdMinutes));
   const [anomalyMode, setAnomalyMode] = useState<AnomalyMode>(config.anomalyMode);
-  const [group3MinWaitSeconds, setGroup3MinWaitSeconds] = useState(String(config.group3MinWaitSeconds));
   const [savingConfig, setSavingConfig] = useState(false);
 
   const buildDraft = (b: AdminBatchRecord): BatchDraft => ({
     name: b.name,
     sessionOrder: [...b.sessionOrder],
     followUpLocal: isoToShanghaiDatetimeLocal(b.followUpOpenAt),
+    group3PostTestLocal: isoToShanghaiDatetimeLocal(b.group3PostTestOpenAt),
     isDefault: b.isDefault,
     requireOnlineConsent: b.requireOnlineConsent,
     dailyUnlockEnabled: b.dailyUnlockEnabled,
@@ -130,6 +142,7 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
   const [newName, setNewName] = useState("");
   const [newSessions, setNewSessions] = useState<number[]>([1, 2, 3, 4, 5, 6, 7, 8]);
   const [newFollowUpLocal, setNewFollowUpLocal] = useState("");
+  const [newGroup3PostTestLocal, setNewGroup3PostTestLocal] = useState("");
   const [newRequireOnlineConsent, setNewRequireOnlineConsent] = useState(true);
   const [newDailyUnlockEnabled, setNewDailyUnlockEnabled] = useState(true);
   const [creatingBatch, setCreatingBatch] = useState(false);
@@ -138,15 +151,13 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
     group1Url.trim() !== config.group1Url ||
     group2Url.trim() !== config.group2Url ||
     anomalyThresholdMinutes.trim() !== String(config.anomalyThresholdMinutes) ||
-    anomalyMode !== config.anomalyMode ||
-    group3MinWaitSeconds.trim() !== String(config.group3MinWaitSeconds);
+    anomalyMode !== config.anomalyMode;
 
   const resetConfig = () => {
     setGroup1Url(config.group1Url);
     setGroup2Url(config.group2Url);
     setAnomalyThresholdMinutes(String(config.anomalyThresholdMinutes));
     setAnomalyMode(config.anomalyMode);
-    setGroup3MinWaitSeconds(String(config.group3MinWaitSeconds));
   };
 
   const getDraft = (b: AdminBatchRecord) => batchDrafts[b.id] ?? buildDraft(b);
@@ -155,6 +166,7 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
     draft.name.trim() !== b.name ||
     !sameNumberList(draft.sessionOrder, b.sessionOrder) ||
     draft.followUpLocal !== isoToShanghaiDatetimeLocal(b.followUpOpenAt) ||
+    draft.group3PostTestLocal !== isoToShanghaiDatetimeLocal(b.group3PostTestOpenAt) ||
     draft.isDefault !== b.isDefault ||
     draft.requireOnlineConsent !== b.requireOnlineConsent ||
     draft.dailyUnlockEnabled !== b.dailyUnlockEnabled;
@@ -165,13 +177,8 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
 
   const handleSaveConfig = async () => {
     const threshold = Number(anomalyThresholdMinutes);
-    const minWait = Number(group3MinWaitSeconds);
     if (!Number.isFinite(threshold) || threshold <= 0) {
       toast.error("时序异常阈值必须为正数（分钟）");
-      return;
-    }
-    if (!Number.isInteger(minWait) || minWait < 0) {
-      toast.error("组 3 最短等待秒数必须为大于等于 0 的整数");
       return;
     }
     setSavingConfig(true);
@@ -185,7 +192,6 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
           group2Url: group2Url.trim(),
           anomalyThresholdMinutes: threshold,
           anomalyMode,
-          group3MinWaitSeconds: minWait,
         }),
       });
       const payload = (await res.json().catch(() => ({}))) as { error?: string };
@@ -222,6 +228,7 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
           name: draft.name.trim(),
           sessionOrder: draft.sessionOrder,
           followUpOpenAt: shanghaiDatetimeLocalToIso(draft.followUpLocal),
+          group3PostTestOpenAt: shanghaiDatetimeLocalToIso(draft.group3PostTestLocal),
           isDefault: draft.isDefault,
           requireOnlineConsent: draft.requireOnlineConsent,
           dailyUnlockEnabled: draft.dailyUnlockEnabled,
@@ -261,6 +268,7 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
           name: newName.trim(),
           sessionOrder: newSessions,
           followUpOpenAt: shanghaiDatetimeLocalToIso(newFollowUpLocal),
+          group3PostTestOpenAt: shanghaiDatetimeLocalToIso(newGroup3PostTestLocal),
           isDefault: false,
           requireOnlineConsent: newRequireOnlineConsent,
           dailyUnlockEnabled: newDailyUnlockEnabled,
@@ -276,6 +284,7 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
       setNewName("");
       setNewSessions([1, 2, 3, 4, 5, 6, 7, 8]);
       setNewFollowUpLocal("");
+      setNewGroup3PostTestLocal("");
       setNewRequireOnlineConsent(true);
       setNewDailyUnlockEnabled(true);
       await onRefresh();
@@ -305,13 +314,12 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
             <Input label="组 1 干预地址（TherAIssist）" size="small" value={group1Url} onChange={setGroup1Url} type="url" placeholder="https://theraissist.art:6006/#/login" />
             <Input label="组 2 干预地址（倾心平台）" size="small" value={group2Url} onChange={setGroup2Url} type="url" placeholder="https://qing.echoxai.net/study" hint="建议使用被试快捷入口 https://qing.echoxai.net/study" />
           </div>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2">
             <Input label="时序异常阈值（分钟）" size="small" value={anomalyThresholdMinutes} onChange={setAnomalyThresholdMinutes} inputMode="numeric" hint="默认 10 分钟" />
             <Select label="异常判定模式" size="sm" selectedKey={anomalyMode} onSelectionChange={(key) => setAnomalyMode(key as AnomalyMode)}>
               <SelectItem id="TRANSITION_GAPS" textValue="衔接间隔（TRANSITION_GAPS）">衔接间隔（TRANSITION_GAPS）</SelectItem>
               <SelectItem id="LITERAL_DOC" textValue="含干预总时长（LITERAL_DOC）">含干预总时长（LITERAL_DOC）</SelectItem>
             </Select>
-            <Input label="组 3 最短等待（秒）" size="small" value={group3MinWaitSeconds} onChange={setGroup3MinWaitSeconds} inputMode="numeric" hint="测试期 0；正式期 1200" />
           </div>
         </div>
 
@@ -336,7 +344,9 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
             </span>
             <div>
               <h2 className="text-title-3-semibold text-text-primary">批次节次与随访时间</h2>
-              <p className="text-body-2-medium text-text-secondary">按北京时间配置每个批次的干预节次（1–8 节）及随访开放节点。</p>
+              <p className="text-body-2-medium text-text-secondary">
+                按北京时间配置每个批次的干预节次（1–8 节，适用于组 1、组 2）、组 3 后测开放时间及随访开放节点。
+              </p>
             </div>
           </div>
           <Button variant="secondary" size="small" leadingIcon={RiAddLine} onClick={() => setCreateModalOpen(true)}>
@@ -349,6 +359,7 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
             const draft = getDraft(batch);
             const dirty = isBatchDirty(batch, draft);
             const isSaving = savingBatchId === batch.id;
+            const g3PostTestStatus = getGroup3PostTestStatus(draft.group3PostTestLocal);
             return (
               <div key={batch.id} className="overflow-hidden rounded-2xl border border-separator-border bg-background-primary-default">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-separator-border bg-background-secondary-default/40 px-5 py-3.5">
@@ -385,8 +396,50 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
                       </div>
                     </div>
                   </div>
+                  <div className="rounded-xl border border-separator-border bg-background-secondary-default/40 p-4">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <label htmlFor={`g3-posttest-${batch.id}`} className="text-body-medium text-text-primary">
+                        组 3 后测（结束问卷）开放时间（北京时间，留空不开放）
+                      </label>
+                      <Chip variant="caption" color={g3PostTestStatus.color}>
+                        {g3PostTestStatus.label}
+                      </Chip>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        id={`g3-posttest-${batch.id}`}
+                        type="datetime-local"
+                        value={draft.group3PostTestLocal}
+                        onChange={(e) => updateDraft(batch.id, batch, { group3PostTestLocal: e.target.value })}
+                        className={DATETIME_INPUT_CLASS}
+                      />
+                      <Button
+                        variant="secondary"
+                        size="medium"
+                        onClick={() =>
+                          updateDraft(batch.id, batch, {
+                            group3PostTestLocal: isoToShanghaiDatetimeLocal(new Date().toISOString()),
+                          })
+                        }
+                      >
+                        立即开放
+                      </Button>
+                      {draft.group3PostTestLocal ? (
+                        <Button
+                          variant="secondary"
+                          size="medium"
+                          onClick={() => updateDraft(batch.id, batch, { group3PostTestLocal: "" })}
+                        >
+                          清空
+                        </Button>
+                      ) : null}
+                    </div>
+                    <p className="mt-1.5 text-caption-1-regular text-text-secondary">
+                      仅影响组 3（前后测对照组）：完成基线后，需达到此处设定的北京时间才解锁后测；组 1、组 2 仍按完成全部节次后立即解锁后测。
+                    </p>
+                  </div>
                   <div>
-                    <p className="mb-2 text-body-2-medium text-text-secondary">包含节次</p>
+                    <p className="mb-2 text-body-2-medium text-text-secondary">包含节次（仅适用于组 1、组 2）</p>
                     <SessionToggleGrid
                       selected={draft.sessionOrder}
                       onToggle={(sn) => updateDraft(batch.id, batch, { sessionOrder: toggleSessionInList(draft.sessionOrder, sn) })}
@@ -414,7 +467,7 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
                         每日限解锁一节（按北京时间自然日）
                       </Checkbox>
                       <p className="mt-1 pl-5 text-caption-1-regular text-text-secondary">
-                        开启后，完成一节的节后测量须等待次日 00:00 才解锁下一节，防止同日连续刷完多章。
+                        仅适用于组 1、组 2：开启后，完成一节的节后测量须等待次日 00:00 才解锁下一节，防止同日连续刷完多章。
                       </p>
                     </div>
                   </div>
@@ -454,15 +507,23 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
                 <Input label="批次编码" size="small" placeholder="例如：COHORT_2026B" value={newCode} onChange={setNewCode} />
                 <Input label="批次名称" size="small" placeholder="例如：2026 秋季补测批次" value={newName} onChange={setNewName} />
               </div>
-              <div className="flex flex-col gap-1">
-                <label htmlFor="new-batch-followup" className="text-body-medium text-text-primary">
-                  随访开放时间（北京时间，可选）
-                </label>
-                <input id="new-batch-followup" type="datetime-local" value={newFollowUpLocal} onChange={(e) => setNewFollowUpLocal(e.target.value)} className={DATETIME_INPUT_CLASS} />
+              <div className="grid gap-3.5 sm:grid-cols-2">
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="new-batch-g3-posttest" className="text-body-medium text-text-primary">
+                    组 3 后测开放时间（北京时间，可选）
+                  </label>
+                  <input id="new-batch-g3-posttest" type="datetime-local" value={newGroup3PostTestLocal} onChange={(e) => setNewGroup3PostTestLocal(e.target.value)} className={DATETIME_INPUT_CLASS} />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="new-batch-followup" className="text-body-medium text-text-primary">
+                    随访开放时间（北京时间，可选）
+                  </label>
+                  <input id="new-batch-followup" type="datetime-local" value={newFollowUpLocal} onChange={(e) => setNewFollowUpLocal(e.target.value)} className={DATETIME_INPUT_CLASS} />
+                </div>
               </div>
               <div>
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="text-body-2-medium text-text-secondary">包含干预节次</span>
+                  <span className="text-body-2-medium text-text-secondary">包含节次（仅适用于组 1、组 2）</span>
                   <span className="text-caption-1-medium text-text-secondary tabular-nums">已选 {newSessions.length} 节</span>
                 </div>
                 <SessionToggleGrid selected={newSessions} onToggle={(sn) => setNewSessions((prev) => toggleSessionInList(prev, sn))} />
@@ -489,7 +550,7 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
                     每日限解锁一节（按北京时间自然日）
                   </Checkbox>
                   <p className="mt-1 pl-5 text-caption-1-regular text-text-secondary">
-                    开启后，完成一节须待次日 00:00 才解锁下一节。
+                    仅适用于组 1、组 2：开启后，完成一节须待次日 00:00 才解锁下一节。
                   </p>
                 </div>
               </div>

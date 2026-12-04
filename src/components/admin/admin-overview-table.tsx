@@ -77,6 +77,14 @@ function AnomalyBadges({
   row: AdminParticipantRow;
   anomalyMode: AdminPlatformConfig["anomalyMode"];
 }) {
+  if (row.group === "G3") {
+    return (
+      <span className="text-caption-1-regular text-text-tertiary">
+        —（无节次）
+      </span>
+    );
+  }
+
   const anomalous = row.sessionTimings
     .map(normalizeSessionTiming)
     .filter((t) => t.isAnomaly);
@@ -248,8 +256,8 @@ export function AdminOverviewTable({
           <SelectItem id="G2" textValue="组 2 · 倾心平台">
             组 2 · 倾心平台
           </SelectItem>
-          <SelectItem id="G3" textValue="组 3 · 安静休息">
-            组 3 · 安静休息
+          <SelectItem id="G3" textValue="组 3 · 前后测对照">
+            组 3 · 前后测对照
           </SelectItem>
         </Select>
 
@@ -338,8 +346,9 @@ export function AdminOverviewTable({
                           {statusMeta.label}
                         </span>
                         <span className="text-caption-1-regular text-text-secondary tabular-nums">
-                          {row.progress.completedCoreSteps} /{" "}
-                          {row.progress.totalCoreSteps} 步
+                          {row.group === "G3"
+                            ? `${row.progress.completedTotalSteps} / ${row.progress.totalSteps} 份问卷`
+                            : `${row.progress.completedCoreSteps} / ${row.progress.totalCoreSteps} 步`}
                         </span>
                       </div>
                     </td>
@@ -390,6 +399,11 @@ export function AdminOverviewTable({
                           label="随访"
                           status={row.progress.followUp.status}
                         />
+                        {row.group === "G3" ? (
+                          <span className="text-caption-2-medium text-text-tertiary">
+                            仅前后测
+                          </span>
+                        ) : null}
                       </div>
                     </td>
 

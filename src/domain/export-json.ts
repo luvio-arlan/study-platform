@@ -17,6 +17,8 @@ const EXPORT_FIELD_NOTES: ExportFieldNotes = {
     "participants[*].theraissistAccount 为管理端给组 1（G1）被试配置的 TherAIssist 绘画系统登录账号，用于与 TherAIssist 后台记录对齐；非组 1 或未配置时为 null。",
   consent:
     "根据伦理委员会「签字同意部分不存入研究数据」要求，知情同意书电子签署记录与问卷/干预研究数据分表独立存储，不在本文件中合并；请通过管理端「知情同意签署记录（独立导出）」获取（含被试编号、签署时间、同意书版本号）。",
+  group3Flow:
+    "组 3（G3，前后测对照组）仅需完成基线测量、按批次开放的后测（结束问卷）及随访测量共 3 份长问卷，不含节次干预及节前/节后短问卷；因此其 totalCoreSteps = 2、sessionTimings = []、汇总 CSV 中各节次列均留空且不计为时序异常，无节次记录属正常研究设计，并非数据缺失。",
 };
 
 /**
@@ -49,6 +51,8 @@ export function buildExportJsonObject(
       sessionOrder: [...b.sessionOrder],
       followUpOpenAtShanghai: formatShanghaiTime(b.followUpOpenAt),
       followUpOpenAtIso: formatShanghaiIso(b.followUpOpenAt),
+      group3PostTestOpenAtShanghai: formatShanghaiTime(b.group3PostTestOpenAt),
+      group3PostTestOpenAtIso: formatShanghaiIso(b.group3PostTestOpenAt),
       isDefault: Boolean(b.isDefault),
     })),
     participants: dataset.participants.map((p) => {
@@ -60,10 +64,12 @@ export function buildExportJsonObject(
       const progress = computeParticipantProgress({
         batchSessionOrder,
         followUpOpenAt: batch?.followUpOpenAt ?? null,
+        group3PostTestOpenAt: batch?.group3PostTestOpenAt ?? null,
         dailyUnlockEnabled: batch?.dailyUnlockEnabled ?? false,
         now: dataset.exportedAt,
         submissions: pSubs,
         interventions: pInts,
+        group: p.group,
         config: timingConfig,
       });
 

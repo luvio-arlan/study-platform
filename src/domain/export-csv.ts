@@ -186,10 +186,12 @@ export function buildSummaryCsv(dataset: ExportDataset): string {
     const progress = computeParticipantProgress({
       batchSessionOrder,
       followUpOpenAt: batch?.followUpOpenAt ?? null,
+      group3PostTestOpenAt: batch?.group3PostTestOpenAt ?? null,
       dailyUnlockEnabled: batch?.dailyUnlockEnabled ?? false,
       now: dataset.exportedAt,
       submissions: pSubs,
       interventions: pInts,
+      group: participant.group,
       config: timingConfig,
     });
 
@@ -226,6 +228,38 @@ export function buildSummaryCsv(dataset: ExportDataset): string {
     ];
 
     for (const s of sessionNumbers) {
+      if (participant.group === "G3") {
+        row.push(
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+        );
+        continue;
+      }
+
       const inBatch = batchSessionOrder.includes(s);
       if (!inBatch) {
         row.push(

@@ -43,6 +43,7 @@ model Batch {
   name                 String
   sessionOrder         Int[]
   followUpOpenAt       DateTime?     @db.Timestamptz(3)
+  group3PostTestOpenAt DateTime?     @db.Timestamptz(3)
   isDefault            Boolean       @default(false)
   requireOnlineConsent Boolean       @default(true)
   dailyUnlockEnabled   Boolean       @default(true)
