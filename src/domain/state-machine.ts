@@ -327,7 +327,9 @@ export function computeSessionTiming(
     interventionCompleteToPostOpenSec !== null &&
     interventionCompleteToPostOpenSec > thresholdSeconds;
 
-  const isAnomaly = isPreToInterventionAnomaly || isInterventionToPostAnomaly;
+  const negativeDuration = [preSubmitToInterventionEnterSec, interventionDurationSec,
+    preSubmitToInterventionCompleteSec, interventionCompleteToPostOpenSec].some((sec) => sec !== null && sec < 0);
+  const isAnomaly = negativeDuration || isPreToInterventionAnomaly || isInterventionToPostAnomaly;
 
   return {
     preSubmitToInterventionEnterSec,

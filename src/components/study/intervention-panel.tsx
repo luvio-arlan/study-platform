@@ -140,7 +140,14 @@ export function InterventionPanel({
       return;
     }
 
-    window.open(record.externalUrl, "_blank", "noopener,noreferrer");
+    const win = window.open(record.externalUrl, "_blank");
+    if (!win) {
+      toast.error("浏览器拦截了弹出窗口", {
+        description: "请允许本站点弹出窗口后重新点击按钮。",
+      });
+      return;
+    }
+    win.opener = null;
 
     setClickingExternal(true);
     setCompleteError(null);
@@ -149,7 +156,7 @@ export function InterventionPanel({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
-        body: JSON.stringify({ sessionNumber }),
+        body: JSON.stringify({ sessionNumber, recordId: record.recordId }),
       });
 
       if (res.status === 401) {
@@ -190,36 +197,47 @@ export function InterventionPanel({
     if (!record || sessionNumber === null) return;
     setCompleteError(null);
 
-    const res = await fetch("/api/study/intervention/complete", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      cache: "no-store",
-      body: JSON.stringify({ sessionNumber }),
-    });
+    let handled = false;
+    try {
+      const res = await fetch("/api/study/intervention/complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ sessionNumber, recordId: record.recordId }),
+      });
 
-    if (res.status === 401) {
-      router.replace("/");
-      return;
+      if (res.status === 401) {
+        router.replace("/");
+        return;
+      }
+
+      const payload = (await res.json().catch(() => ({}))) as {
+        error?: string;
+      };
+
+      if (!res.ok) {
+        handled = true;
+        const msg = payload.error || "提交完成状态失败，请稍后重试。";
+        setCompleteError(msg);
+        toast.error("无法完成干预环节", { description: msg });
+        throw new Error(msg);
+      }
+
+      toast.success("干预环节已完成", {
+        description: "正在为您跳转至本节节后测量问卷。",
+      });
+      router.push(
+        `/questionnaire/session-post?session=${sessionNumber}&fromIntervention=1`,
+      );
+      router.refresh();
+    } catch (err) {
+      if (!handled) {
+        const msg = "网络连接异常，无法完成干预，请检查网络后重试。";
+        setCompleteError(msg);
+        toast.error("网络连接异常", { description: msg });
+      }
+      throw err;
     }
-
-    const payload = (await res.json().catch(() => ({}))) as {
-      error?: string;
-    };
-
-    if (!res.ok) {
-      const msg = payload.error || "提交完成状态失败，请稍后重试。";
-      setCompleteError(msg);
-      toast.error("无法完成干预环节", { description: msg });
-      throw new Error(msg);
-    }
-
-    toast.success("干预环节已完成", {
-      description: "正在为您跳转至本节节后测量问卷。",
-    });
-    router.push(
-      `/questionnaire/session-post?session=${sessionNumber}&fromIntervention=1`,
-    );
-    router.refresh();
   };
 
   if (loading) {
@@ -438,28 +456,6 @@ export function InterventionPanel({
               </section>
             </div>
           </div>
-        ) : null}
-
-        {/* G3 fallback notice (normally redirected to /progress) */}
-        {record.group === "G3" ? (
-          <section className="rounded-2xl border border-separator-border bg-background-primary-default p-6 text-center shadow-xs sm:p-10">
-            <h2 className="text-title-3-semibold text-text-primary">
-              组 3 不含节次干预环节
-            </h2>
-            <p className="mt-2 text-body-regular text-text-secondary">
-              您所在的组 3（前后测对照组）仅需完成基线、后测与随访问卷，请返回进度总览查看当前状态。
-            </p>
-            <div className="mt-6 flex justify-center">
-              <Button
-                variant="primary"
-                leadingIcon={RiArrowLeftLine}
-                onClick={() => router.replace("/progress")}
-                className="h-10 rounded-xl px-5"
-              >
-                返回进度总览
-              </Button>
-            </div>
-          </section>
         ) : null}
 
         {completeError ? (

@@ -29,13 +29,17 @@ export const UTF8_BOM = "\uFEFF";
 
 /**
  * Escapes a single value according to RFC 4180 CSV rules.
- * Always preserves exact cell content, quoting when containing comma, quote, CR, or LF.
+ * Neutralizes spreadsheet formulas before quoting special characters.
  */
 export function escapeCsvCell(value: unknown): string {
   if (value === null || value === undefined) {
     return "";
   }
-  const str = typeof value === "boolean" ? (value ? "true" : "false") : String(value);
+  let str = String(value);
+  if (typeof value === "string" && /^[=+\-@\t\r]/.test(value) &&
+    !(value.trim() === value && Number.isFinite(Number(value)))) {
+    str = `'${value}`;
+  }
   if (
     str.includes(",") ||
     str.includes('"') ||

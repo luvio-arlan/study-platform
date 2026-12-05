@@ -8,5 +8,6 @@ export const questionnaireStep = z.object({
   sessionNumber: sessionNumber.optional(),
 });
 
-export const questionnaireSubmission = questionnaireStep.extend({ answers: z.unknown() });
+export const questionnaireSubmission = questionnaireStep.extend({ answers: z.unknown(), submissionId: z.string().optional() });
 export const interventionStep = z.object({ sessionNumber });
+export const interventionAction = interventionStep.extend({ recordId: z.string().optional() });

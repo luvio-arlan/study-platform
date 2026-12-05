@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   RiCheckLine,
   RiCheckboxCircleFill,
@@ -43,6 +43,15 @@ export function Group1InterventionView({
 }: Group1InterventionViewProps) {
   const guide = getGroup1SessionGuide(sessionNumber);
   const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleCopyAccount = async () => {
     if (!theraissistAccount) return;
@@ -52,7 +61,13 @@ export function Group1InterventionView({
       toast.success("已复制绘画系统账号", {
         description: theraissistAccount,
       });
-      window.setTimeout(() => setCopied(false), 2000);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copiedTimerRef.current = null;
+      }, 2000);
     } catch {
       toast.error("复制失败，请手动选中复制账号");
     }

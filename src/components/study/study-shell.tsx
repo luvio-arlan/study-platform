@@ -39,10 +39,13 @@ export function StudyShell({
     if (loggingOut) return;
     setLoggingOut(true);
     try {
-      await fetch("/api/auth/logout", {
+      const res = await fetch("/api/auth/logout", {
         method: "POST",
         cache: "no-store",
       });
+      if (!res.ok) {
+        throw new Error("logout failed");
+      }
       toast.success("已安全退出登录", {
         description: "您的本次设备会话已释放。",
       });

@@ -40,10 +40,10 @@ function moduleSpecifier(node) {
 }
 
 function isForbiddenDomainImport(path, specifier) {
-  if (/^(?:next|react|react-dom|@prisma\/client|prisma|@\/server)(?:\/|$)/.test(specifier)) return true;
+  if (/^(?:next|react|react-dom|@prisma\/client|prisma|@\/(?:server|components|app|utils))(?:\/|$)/.test(specifier)) return true;
   if (!specifier.startsWith(".")) return false;
-  const target = relative(resolve(root, "src/server"), resolve(root, dirname(path), specifier));
-  return target === "" || (target !== ".." && !target.startsWith(`..${sep}`));
+  const target = relative(resolve(root, "src"), resolve(root, dirname(path), specifier));
+  return ["server", "components", "app", "utils"].includes(target.split(sep)[0]);
 }
 
 const palette = "(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|mauve|olive|mist|taupe)";
@@ -102,8 +102,9 @@ function checkSource(path) {
     }
     if (tests && ts.isCallExpression(node)) {
       const callee = node.expression;
-      if (ts.isPropertyAccessExpression(callee) && /^(?:skip|only)$/.test(callee.name.text)) {
-        fail("NO_SKIPPED_TESTS", location(callee.name.getStart(source)), `.${callee.name.text}() hides coverage from the full suite.`,
+      if ((ts.isPropertyAccessExpression(callee) && /^(?:skip|only|todo|skipIf)$/.test(callee.name.text)) ||
+        (ts.isIdentifier(callee) && /^(?:xit|xdescribe)$/.test(callee.text))) {
+        fail("NO_SKIPPED_TESTS", location(callee.getStart(source)), `${callee.getText(source)}() hides coverage from the full suite.`,
           "Remove the modifier and fix the test so it can run in pnpm test.");
       }
     }

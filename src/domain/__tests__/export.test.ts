@@ -106,6 +106,12 @@ describe("CSV escaping & export serializers", () => {
     expect(escapeCsvCell(null)).toBe("");
     expect(escapeCsvCell(undefined)).toBe("");
     expect(escapeCsvCell(false)).toBe("false");
+    for (const value of ["=A1", "+A1", "-A1", "@A1", "\t1", "+1e999"]) expect(escapeCsvCell(value)).toBe(`'${value}`);
+    expect(escapeCsvCell("\r1,2")).toBe('"\'\r1,2"');
+    expect(escapeCsvCell("-10")).toBe("-10");
+    expect(buildConsentCsv({ exportedAt: new Date(), records: [
+      { participantCode: "=A1", signedAt: new Date(), consentVersion: "@old" },
+    ] })).toMatch(/\r\n'=A1,[^\r\n]+,'@old\r\n/);
   });
 
   const sampleDataset: ExportDataset = {

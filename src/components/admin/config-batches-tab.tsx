@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   RiAddLine,
   RiCalendarEventLine,
@@ -39,6 +39,7 @@ interface ConfigBatchesTabProps {
   config: AdminPlatformConfig;
   batches: AdminBatchRecord[];
   onRefresh: () => Promise<void>;
+  onUnauthorized: () => void;
 }
 
 const DATETIME_INPUT_CLASS = cx(
@@ -54,6 +55,30 @@ function toggleSessionInList(current: number[], sessionNum: number): number[] {
   return current.includes(sessionNum)
     ? current.filter((n) => n !== sessionNum)
     : [...current, sessionNum].sort((a, b) => a - b);
+}
+
+function buildDraft(b: AdminBatchRecord): BatchDraft {
+  return {
+    name: b.name,
+    sessionOrder: [...b.sessionOrder],
+    followUpLocal: isoToShanghaiDatetimeLocal(b.followUpOpenAt),
+    group3PostTestLocal: isoToShanghaiDatetimeLocal(b.group3PostTestOpenAt),
+    isDefault: b.isDefault,
+    requireOnlineConsent: b.requireOnlineConsent,
+    dailyUnlockEnabled: b.dailyUnlockEnabled,
+  };
+}
+
+function isDraftDirty(draft: BatchDraft, b: AdminBatchRecord): boolean {
+  return (
+    draft.name.trim() !== b.name ||
+    !sameNumberList(draft.sessionOrder, b.sessionOrder) ||
+    draft.followUpLocal !== isoToShanghaiDatetimeLocal(b.followUpOpenAt) ||
+    draft.group3PostTestLocal !== isoToShanghaiDatetimeLocal(b.group3PostTestOpenAt) ||
+    draft.isDefault !== b.isDefault ||
+    draft.requireOnlineConsent !== b.requireOnlineConsent ||
+    draft.dailyUnlockEnabled !== b.dailyUnlockEnabled
+  );
 }
 
 function SessionToggleGrid({
@@ -115,27 +140,55 @@ function getGroup3PostTestStatus(localValue: string): {
     : { label: "定时开放", color: "blue" };
 }
 
-export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTabProps) {
+export function ConfigBatchesTab({ config, batches, onRefresh, onUnauthorized }: ConfigBatchesTabProps) {
   const [group1Url, setGroup1Url] = useState(config.group1Url);
   const [group2Url, setGroup2Url] = useState(config.group2Url);
   const [anomalyThresholdMinutes, setAnomalyThresholdMinutes] = useState(String(config.anomalyThresholdMinutes));
   const [anomalyMode, setAnomalyMode] = useState<AnomalyMode>(config.anomalyMode);
   const [savingConfig, setSavingConfig] = useState(false);
 
-  const buildDraft = (b: AdminBatchRecord): BatchDraft => ({
-    name: b.name,
-    sessionOrder: [...b.sessionOrder],
-    followUpLocal: isoToShanghaiDatetimeLocal(b.followUpOpenAt),
-    group3PostTestLocal: isoToShanghaiDatetimeLocal(b.group3PostTestOpenAt),
-    isDefault: b.isDefault,
-    requireOnlineConsent: b.requireOnlineConsent,
-    dailyUnlockEnabled: b.dailyUnlockEnabled,
-  });
-
   const [batchDrafts, setBatchDrafts] = useState<Record<string, BatchDraft>>(() =>
     Object.fromEntries(batches.map((b) => [b.id, buildDraft(b)])),
   );
   const [savingBatchId, setSavingBatchId] = useState<string | null>(null);
+
+  const configBaselineRef = useRef<AdminPlatformConfig>(config);
+  const batchBaselineRef = useRef<Record<string, AdminBatchRecord>>(
+    Object.fromEntries(batches.map((b) => [b.id, b])),
+  );
+
+  // Adopt refreshed server values for fields the user has not edited, so saving
+  // one batch/config never wipes unsaved drafts elsewhere.
+  useEffect(() => {
+    const prev = configBaselineRef.current;
+    configBaselineRef.current = config;
+    setGroup1Url((cur) => (cur.trim() === prev.group1Url ? config.group1Url : cur));
+    setGroup2Url((cur) => (cur.trim() === prev.group2Url ? config.group2Url : cur));
+    setAnomalyThresholdMinutes((cur) =>
+      cur.trim() === String(prev.anomalyThresholdMinutes)
+        ? String(config.anomalyThresholdMinutes)
+        : cur,
+    );
+    setAnomalyMode((cur) => (cur === prev.anomalyMode ? config.anomalyMode : cur));
+  }, [config]);
+
+  useEffect(() => {
+    const prevByBatch = batchBaselineRef.current;
+    batchBaselineRef.current = Object.fromEntries(batches.map((b) => [b.id, b]));
+    setBatchDrafts((cur) => {
+      const next: Record<string, BatchDraft> = {};
+      for (const b of batches) {
+        const draft = cur[b.id];
+        const prev = prevByBatch[b.id];
+        if (!draft || (prev && !isDraftDirty(draft, prev))) {
+          next[b.id] = buildDraft(b);
+        } else {
+          next[b.id] = draft;
+        }
+      }
+      return next;
+    });
+  }, [batches]);
 
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [newCode, setNewCode] = useState("");
@@ -162,15 +215,6 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
 
   const getDraft = (b: AdminBatchRecord) => batchDrafts[b.id] ?? buildDraft(b);
 
-  const isBatchDirty = (b: AdminBatchRecord, draft: BatchDraft) =>
-    draft.name.trim() !== b.name ||
-    !sameNumberList(draft.sessionOrder, b.sessionOrder) ||
-    draft.followUpLocal !== isoToShanghaiDatetimeLocal(b.followUpOpenAt) ||
-    draft.group3PostTestLocal !== isoToShanghaiDatetimeLocal(b.group3PostTestOpenAt) ||
-    draft.isDefault !== b.isDefault ||
-    draft.requireOnlineConsent !== b.requireOnlineConsent ||
-    draft.dailyUnlockEnabled !== b.dailyUnlockEnabled;
-
   const updateDraft = (id: string, b: AdminBatchRecord, patch: Partial<BatchDraft>) => {
     setBatchDrafts((prev) => ({ ...prev, [id]: { ...getDraft(b), ...patch } }));
   };
@@ -195,6 +239,11 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
         }),
       });
       const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      if (res.status === 401) {
+        toast.error("登录会话已过期", { description: "请重新登录主试管理端。" });
+        onUnauthorized();
+        return;
+      }
       if (!res.ok) {
         toast.error("保存平台配置失败", { description: payload.error || "请检查 URL 及参数格式。" });
         return;
@@ -235,6 +284,11 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
         }),
       });
       const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      if (res.status === 401) {
+        toast.error("登录会话已过期", { description: "请重新登录主试管理端。" });
+        onUnauthorized();
+        return;
+      }
       if (!res.ok) {
         toast.error("保存批次配置失败", { description: payload.error || "请稍后重试。" });
         return;
@@ -275,6 +329,11 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
         }),
       });
       const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      if (res.status === 401) {
+        toast.error("登录会话已过期", { description: "请重新登录主试管理端。" });
+        onUnauthorized();
+        return;
+      }
       if (!res.ok) {
         toast.error("新增批次失败", { description: payload.error || "批次编码可能已存在或格式有误。" });
         return;
@@ -357,7 +416,7 @@ export function ConfigBatchesTab({ config, batches, onRefresh }: ConfigBatchesTa
         <div className="space-y-4 p-6">
           {batches.map((batch) => {
             const draft = getDraft(batch);
-            const dirty = isBatchDirty(batch, draft);
+            const dirty = isDraftDirty(draft, batch);
             const isSaving = savingBatchId === batch.id;
             const g3PostTestStatus = getGroup3PostTestStatus(draft.group3PostTestLocal);
             return (

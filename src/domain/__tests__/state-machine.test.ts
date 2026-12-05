@@ -532,6 +532,13 @@ describe("state machine sequential locking & voiding", () => {
 });
 
 describe("computeSessionTiming (TRANSITION_GAPS vs LITERAL_DOC)", () => {
+  it("flags a replacement pre-test submitted after intervention entry in either timing mode", () => {
+    for (const anomalyMode of ["TRANSITION_GAPS", "LITERAL_DOC"] as const) {
+      const timing = computeSessionTiming({ submittedAt: new Date(1000), isVoided: false },
+        { enteredAt: new Date(0), completedAt: new Date(2000), isVoided: false }, null, { anomalyMode });
+      expect(timing).toMatchObject({ preSubmitToInterventionEnterSec: -1, isAnomaly: true });
+    }
+  });
   it("computes all 4 interval durations and distinguishes TRANSITION_GAPS from LITERAL_DOC", () => {
     // pre submitted at 10:00:00
     // intervention entered at 10:02:00 (gap = 120s <= 600s)

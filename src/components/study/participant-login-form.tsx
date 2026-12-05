@@ -59,13 +59,19 @@ export function ParticipantLoginCard({
     if (switchingAccount) return;
     setSwitchingAccount(true);
     try {
-      await fetch("/api/auth/logout", {
+      const res = await fetch("/api/auth/logout", {
         method: "POST",
         cache: "no-store",
       });
+      if (!res.ok) {
+        throw new Error("logout failed");
+      }
       setActiveParticipant(null);
       setCode("");
       setError(null);
+      toast.success("已释放当前会话", {
+        description: "请输入新的研究编号登录。",
+      });
       router.refresh();
     } catch {
       toast.error("释放当前会话失败", {

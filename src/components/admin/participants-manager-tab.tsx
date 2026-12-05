@@ -48,6 +48,7 @@ export interface ParticipantsManagerTabProps {
   onReleaseSession: (participantId: string, code: string) => Promise<void>;
   onViewDetail: (participantId: string) => void;
   onDeleteParticipant: (participantId: string, code: string) => Promise<boolean>;
+  onUnauthorized: () => void;
 }
 
 export function ParticipantsManagerTab({
@@ -57,6 +58,7 @@ export function ParticipantsManagerTab({
   onReleaseSession,
   onViewDetail,
   onDeleteParticipant,
+  onUnauthorized,
 }: ParticipantsManagerTabProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [batchFilter, setBatchFilter] = useState("ALL");
@@ -184,6 +186,11 @@ export function ParticipantsManagerTab({
         body: JSON.stringify({ isActive: next }),
       });
       const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      if (res.status === 401) {
+        toast.error("登录会话已过期", { description: "请重新登录主试管理端。" });
+        onUnauthorized();
+        return;
+      }
       if (!res.ok) {
         toast.error("更新状态失败", { description: payload.error || "请稍后重试。" });
         return;
@@ -209,6 +216,11 @@ export function ParticipantsManagerTab({
         body: JSON.stringify({ ids, isActive }),
       });
       const payload = (await res.json().catch(() => ({}))) as Partial<BatchStatusParticipantsResponse> & { error?: string };
+      if (res.status === 401) {
+        toast.error("登录会话已过期", { description: "请重新登录主试管理端。" });
+        onUnauthorized();
+        return;
+      }
       if (!res.ok) {
         toast.error(isActive ? "批量启用失败" : "批量停用失败", { description: payload.error || "请稍后重试。" });
         return;
@@ -237,6 +249,11 @@ export function ParticipantsManagerTab({
       body: JSON.stringify({ ids }),
     });
     const payload = (await res.json().catch(() => ({}))) as Partial<BatchDeleteParticipantsResponse> & { error?: string };
+    if (res.status === 401) {
+      toast.error("登录会话已过期", { description: "请重新登录主试管理端。" });
+      onUnauthorized();
+      throw new Error("unauthorized");
+    }
     if (!res.ok) {
       toast.error("批量删除失败", { description: payload.error || "请稍后重试。" });
       throw new Error(payload.error || "batch delete failed");
@@ -266,6 +283,11 @@ export function ParticipantsManagerTab({
         body: JSON.stringify(payloadBody),
       });
       const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      if (res.status === 401) {
+        toast.error("登录会话已过期", { description: "请重新登录主试管理端。" });
+        onUnauthorized();
+        return;
+      }
       if (!res.ok) {
         toast.error("保存失败", { description: payload.error || "请稍后重试。" });
         return;
@@ -516,7 +538,7 @@ export function ParticipantsManagerTab({
         ) : null}
       </section>
 
-      <BatchCreateModal isOpen={createOpen} onOpenChange={setCreateOpen} batches={batches} existingCodes={existingCodes} onCreated={onRefresh} />
+      <BatchCreateModal isOpen={createOpen} onOpenChange={setCreateOpen} batches={batches} existingCodes={existingCodes} onCreated={onRefresh} onUnauthorized={onUnauthorized} />
 
       <Modal size="sm" isOpen={Boolean(notesTarget)} onOpenChange={(open) => { if (!open) setNotesTarget(null); }}>
         {({ close }) => (

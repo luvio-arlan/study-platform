@@ -16,9 +16,12 @@ app_dir=/opt/study-platform
 
 pnpm db:generate
 if [[ "${1:-}" != --skip-check ]]; then
-  pnpm typecheck
-  pnpm lint
-  pnpm test
+  if [[ -n "$(git status --porcelain)" ]]; then
+    echo "Working tree is dirty. Commit your changes or rerun with --skip-check." >&2
+    git status --short >&2
+    exit 1
+  fi
+  pnpm check
 fi
 pnpm build
 
@@ -72,6 +75,10 @@ schema_key=$(
 if [[ ! -f "$cache/schema-key" || $(cat "$cache/schema-key") != "$schema_key" ]]; then
   if [[ ! -x "$cli_dir/node_modules/.bin/prisma" ]]; then
     npm install --prefix "$cli_dir" --no-audit --no-fund --no-save "prisma@$version"
+  fi
+  if [[ -f scripts/backup-db.sh ]]; then
+    echo "Backing up production database before prisma db push…"
+    bash scripts/backup-db.sh
   fi
   (unset DATABASE_URL; "$cli_dir/node_modules/.bin/prisma" db push --schema prisma/schema.prisma --skip-generate)
   printf '%s\n' "$schema_key" > "$cache/schema-key.tmp"

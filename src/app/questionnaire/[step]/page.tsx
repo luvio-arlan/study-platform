@@ -9,8 +9,10 @@ export const dynamic = "force-dynamic";
 
 export default async function QuestionnaireStepPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ step: string }>;
+  searchParams: Promise<{ session?: string | string[] }>;
 }) {
   const session = await peekParticipantSession();
   if (!session) {
@@ -21,9 +23,15 @@ export default async function QuestionnaireStepPage({
   }
 
   const { step } = await params;
+  const query = await searchParams;
+  const sessionParam = Array.isArray(query.session)
+    ? query.session[0]
+    : query.session;
+
   return (
     <Suspense>
       <QuestionnaireForm
+        key={`${step}:${sessionParam ?? "none"}`}
         stepSlug={step}
         initialParticipant={participantIdentity(session)}
       />

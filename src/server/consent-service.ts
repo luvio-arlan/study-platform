@@ -23,7 +23,7 @@ export async function isConsentRequiredForParticipant(
 ): Promise<boolean> {
   if (!participant.batch.requireOnlineConsent) return false;
   const record = await findConsentRecordByCode(participant.code, client);
-  return !record;
+  return record?.consentVersion !== CONSENT_VERSION;
 }
 
 export async function assertParticipantConsented(
@@ -53,7 +53,7 @@ export async function loadParticipantConsentState() {
         batchName: participant.batch.name,
       },
       requireOnlineConsent: participant.batch.requireOnlineConsent,
-      signed: Boolean(record),
+      signed: record?.consentVersion === CONSENT_VERSION,
       consent: record
         ? {
             participantCode: record.participantCode,
@@ -85,15 +85,12 @@ export async function signParticipantConsent() {
 
     const existing = await findConsentRecordByCode(participant.code, tx);
     const now = new Date();
-    const record =
-      existing ??
-      (await tx.consentRecord.create({
-        data: {
-          participantCode: participant.code,
-          consentVersion: CONSENT_VERSION,
-          signedAt: now,
-        },
-      }));
+    const signature = { consentVersion: CONSENT_VERSION, signedAt: now };
+    const record = existing?.consentVersion === CONSENT_VERSION ? existing : await tx.consentRecord.upsert({
+      where: { participantCode: participant.code },
+      create: { participantCode: participant.code, ...signature },
+      update: signature,
+    });
 
     return {
       ok: true as const,

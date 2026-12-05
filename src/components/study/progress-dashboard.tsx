@@ -465,6 +465,39 @@ export function ProgressDashboard({ initialData }: ProgressDashboardProps) {
     router.replace("/progress");
   }, [submittedParam, router]);
 
+  // Keep the client snapshot in sync with server-rendered refreshes.
+  const [prevInitialData, setPrevInitialData] = useState(initialData);
+  if (initialData !== prevInitialData) {
+    setPrevInitialData(initialData);
+    if (initialData) {
+      setData(initialData);
+      setLoading(false);
+      setError(null);
+    }
+  }
+
+  const hasTimeLock = useMemo(() => {
+    if (!data) return false;
+    return data.progress.steps.some(
+      (step) => step.status === "LOCKED" && Boolean(step.lockReason),
+    );
+  }, [data]);
+
+  // When a time lock exists, refresh progress as soon as the tab regains focus
+  // so daily / post-test / follow-up unlocks appear without a manual reload.
+  useEffect(() => {
+    if (!hasTimeLock) return;
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void reloadProgress();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [hasTimeLock, reloadProgress]);
+
   const completionGuide = useMemo(() => {
     if (!completedStepLabel || !data) return null;
     return buildCompletionGuide(completedStepLabel, data.progress);

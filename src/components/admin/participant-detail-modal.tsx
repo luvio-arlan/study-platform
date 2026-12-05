@@ -72,6 +72,7 @@ export function ParticipantDetailModal({
   onReleaseSession,
   onVoidSuccess,
   onDeleteParticipant,
+  onUnauthorized,
 }: {
   participant: AdminParticipantRow | null;
   isOpen: boolean;
@@ -79,6 +80,7 @@ export function ParticipantDetailModal({
   onReleaseSession: (participantId: string, code: string) => Promise<void>;
   onVoidSuccess: () => Promise<void>;
   onDeleteParticipant?: (participantId: string, code: string) => Promise<boolean>;
+  onUnauthorized: () => void;
 }) {
   const [voidTarget, setVoidTarget] = useState<VoidTarget | null>(null);
   const [voidReason, setVoidReason] = useState("");
@@ -99,6 +101,11 @@ export function ParticipantDetailModal({
       body: JSON.stringify({ targetType: voidTarget.targetType, recordId: voidTarget.recordId, reason: trimmed }),
     });
     const payload = (await res.json().catch(() => ({}))) as { error?: string };
+    if (res.status === 401) {
+      toast.error("登录会话已过期", { description: "请重新登录主试管理端。" });
+      onUnauthorized();
+      throw new Error("unauthorized");
+    }
     if (!res.ok) {
       toast.error("作废失败", { description: payload.error || "请稍后重试。" });
       throw new Error(payload.error || "void failed");

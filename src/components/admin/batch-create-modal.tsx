@@ -26,6 +26,7 @@ export interface BatchCreateModalProps {
   batches: AdminBatchRecord[];
   existingCodes: Set<string>;
   onCreated: () => Promise<void>;
+  onUnauthorized: () => void;
 }
 
 export function BatchCreateModal({
@@ -34,6 +35,7 @@ export function BatchCreateModal({
   batches,
   existingCodes,
   onCreated,
+  onUnauthorized,
 }: BatchCreateModalProps) {
   const defaultBatchId =
     batches.find((b) => b.isDefault)?.id ?? batches[0]?.id ?? "";
@@ -57,18 +59,23 @@ export function BatchCreateModal({
 
   const effectiveBatchId = batchId || defaultBatchId;
 
-  const previewCodes = useMemo(() => {
+  const { previewCodes, truncatedCount } = useMemo(() => {
     if (mode === "lines") {
       const seen = new Set<string>();
       const out: string[] = [];
+      let truncated = 0;
       for (const raw of linesText.split(/[\n,，;；\s]+/)) {
         const normalized = raw.trim().toUpperCase();
         if (normalized && !seen.has(normalized)) {
           seen.add(normalized);
-          out.push(normalized);
+          if (out.length < 500) {
+            out.push(normalized);
+          } else {
+            truncated += 1;
+          }
         }
       }
-      return out.slice(0, 500);
+      return { previewCodes: out, truncatedCount: truncated };
     }
 
     const start = Number(startNum);
@@ -81,7 +88,7 @@ export function BatchCreateModal({
       end < start ||
       end - start >= 500
     ) {
-      return [];
+      return { previewCodes: [] as string[], truncatedCount: 0 };
     }
     const result: string[] = [];
     for (let i = start; i <= end; i += 1) {
@@ -89,7 +96,7 @@ export function BatchCreateModal({
         `${prefix.trim().toUpperCase()}${String(i).padStart(pad, "0")}`,
       );
     }
-    return result;
+    return { previewCodes: result, truncatedCount: 0 };
   }, [mode, linesText, prefix, startNum, endNum, padLength]);
 
   const { newCodes, duplicateCount } = useMemo(() => {
@@ -126,15 +133,26 @@ export function BatchCreateModal({
       return;
     }
 
+    const trimmedAccountStart = theraissistStartNum.trim();
+    if (
+      group === "G1" &&
+      theraissistPrefix.trim() &&
+      trimmedAccountStart &&
+      !/^\d+$/.test(trimmedAccountStart)
+    ) {
+      toast.error("绘画系统账号起始序号必须为纯数字", {
+        description: "请填写正整数起始序号，或留空稍后手动分配账号。",
+      });
+      return;
+    }
+
     setCreating(true);
     try {
       const trimmedNotes = notes.trim();
       const trimmedAccountPrefix = theraissistPrefix.trim();
       const parsedAccountStart =
-        group === "G1" &&
-        trimmedAccountPrefix &&
-        /^\d+$/.test(theraissistStartNum.trim())
-          ? Number(theraissistStartNum.trim())
+        group === "G1" && trimmedAccountPrefix && /^\d+$/.test(trimmedAccountStart)
+          ? Number(trimmedAccountStart)
           : null;
       const items = newCodes.map((code, idx) => ({
         code,
@@ -160,6 +178,12 @@ export function BatchCreateModal({
         skippedCodes?: string[];
         error?: string;
       };
+
+      if (res.status === 401) {
+        toast.error("登录会话已过期", { description: "请重新登录主试管理端。" });
+        onUnauthorized();
+        return;
+      }
 
       if (!res.ok) {
         toast.error("批量创建编号失败", {
@@ -344,6 +368,12 @@ export function BatchCreateModal({
                   </span>
                 ) : null}
               </div>
+
+              {truncatedCount > 0 ? (
+                <p className="text-caption-1-medium text-text-error-primary">
+                  粘贴内容超过 500 个唯一编号上限，已截断，未纳入 {truncatedCount} 个编号。
+                </p>
+              ) : null}
 
               {newCodes.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-1.5">

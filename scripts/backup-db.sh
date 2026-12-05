@@ -39,6 +39,9 @@ if (dump.error) console.error(`Could not run pg_dump: ${dump.error.message}`);
 process.exit(dump.status ?? 1);
 NODE
 
+gzip -t "$temporary"
 mv "$temporary" "$file"
 find "$backup_dir" -type f -name 'study-platform-*.sql.gz' -mtime +29 -delete
+# Remove stale partial temp files left by interrupted runs (> 1 day old).
+find "$backup_dir" -type f -name '.study-platform-*' -mtime +0 -delete
 printf 'Backup saved: %s\n' "$file"

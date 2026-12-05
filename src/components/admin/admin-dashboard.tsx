@@ -198,7 +198,9 @@ export function AdminDashboard({ initialData }: AdminDashboardProps) {
         const payload = (await res.json().catch(() => ({}))) as AdminOverviewResponse | { error?: string };
         if (controller.signal.aborted) return;
         if (!res.ok) {
-          setError(("error" in payload && payload.error) || "无法加载管理端总览数据。");
+          const message = ("error" in payload && payload.error) || "无法加载管理端总览数据。";
+          setError(message);
+          toast.error("刷新管理端数据失败", { description: message });
           setLoading(false);
           setRefreshing(false);
           return;
@@ -209,6 +211,7 @@ export function AdminDashboard({ initialData }: AdminDashboardProps) {
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
         setError("网络连接异常，无法获取管理端数据。");
+        toast.error("网络连接异常", { description: "无法获取管理端数据，请稍后重试。" });
         setLoading(false);
         setRefreshing(false);
       }
@@ -234,6 +237,11 @@ export function AdminDashboard({ initialData }: AdminDashboardProps) {
         body: JSON.stringify({ releaseSession: true }),
       });
       const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      if (res.status === 401) {
+        toast.error("登录会话已过期", { description: "请重新登录主试管理端。" });
+        router.replace("/admin/login");
+        return;
+      }
       if (!res.ok) {
         toast.error("释放会话失败", { description: payload.error || "请稍后重试。" });
         return;
@@ -252,6 +260,11 @@ export function AdminDashboard({ initialData }: AdminDashboardProps) {
         cache: "no-store",
       });
       const payload = (await res.json().catch(() => ({}))) as Partial<DeleteParticipantResponse> & { error?: string };
+      if (res.status === 401) {
+        toast.error("登录会话已过期", { description: "请重新登录主试管理端。" });
+        router.replace("/admin/login");
+        return false;
+      }
       if (!res.ok) {
         toast.error(`删除编号 ${code} 失败`, { description: payload.error || "请稍后重试。" });
         return false;
@@ -270,11 +283,15 @@ export function AdminDashboard({ initialData }: AdminDashboardProps) {
     if (loggingOut) return;
     setLoggingOut(true);
     try {
-      await fetch("/api/admin/auth/logout", { method: "POST", cache: "no-store" });
+      const res = await fetch("/api/admin/auth/logout", { method: "POST", cache: "no-store" });
+      if (!res.ok) {
+        throw new Error("logout failed");
+      }
+      toast.success("已退出主试管理端");
       router.push("/admin/login");
       router.refresh();
     } catch {
-      toast.error("退出登录失败");
+      toast.error("退出登录失败", { description: "请检查网络后重试。" });
       setLoggingOut(false);
     }
   };
@@ -324,6 +341,41 @@ export function AdminDashboard({ initialData }: AdminDashboardProps) {
     const params = new URLSearchParams({ format });
     if (overviewBatchId !== "ALL") params.set("batchId", overviewBatchId);
     return `/api/admin/export?${params.toString()}`;
+  };
+
+  const handleExport = async (format: ExportFormat) => {
+    setExportOpen(false);
+    try {
+      const res = await fetch(buildExportUrl(format), { cache: "no-store" });
+      if (res.status === 401) {
+        toast.error("登录会话已过期", { description: "请重新登录主试管理端。" });
+        router.replace("/admin/login");
+        return;
+      }
+      if (!res.ok) {
+        const payload = (await res.json().catch(() => ({}))) as { error?: string };
+        toast.error("导出失败", { description: payload.error || "请稍后重试。" });
+        return;
+      }
+
+      const disposition = res.headers.get("Content-Disposition") ?? "";
+      const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
+      const filename = match
+        ? decodeURIComponent(match[1])
+        : `study-export-${format}`;
+
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(objectUrl);
+    } catch {
+      toast.error("网络异常，导出失败");
+    }
   };
 
   if (loading && !data) {
@@ -392,37 +444,35 @@ export function AdminDashboard({ initialData }: AdminDashboardProps) {
                 </p>
                 <DropdownGroup label="研究数据导出（不含签署记录）">
                   {RESEARCH_EXPORT_ITEMS.map(({ format, title, caption, icon: ItemIcon }) => (
-                    <a
+                    <button
                       key={format}
-                      href={buildExportUrl(format)}
-                      download
-                      onClick={() => setExportOpen(false)}
-                      className="flex items-start gap-2.5 rounded-2lg px-2.5 py-2 outline-none transition-colors hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus-ring"
+                      type="button"
+                      onClick={() => void handleExport(format)}
+                      className="flex w-full cursor-pointer items-start gap-2.5 rounded-2lg px-2.5 py-2 text-start outline-none transition-colors hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus-ring"
                     >
                       <ItemIcon className="mt-0.5 size-4 shrink-0 text-foreground-icon-secondary" aria-hidden />
                       <span className="min-w-0">
                         <span className="block text-body-medium text-text-primary">{title}</span>
                         <span className="block text-caption-1-regular text-text-tertiary">{caption}</span>
                       </span>
-                    </a>
+                    </button>
                   ))}
                 </DropdownGroup>
                 <DropdownDivider />
                 <DropdownGroup label="知情同意签署记录（独立导出）">
                   {CONSENT_EXPORT_ITEMS.map(({ format, title, caption, icon: ItemIcon }) => (
-                    <a
+                    <button
                       key={format}
-                      href={buildExportUrl(format)}
-                      download
-                      onClick={() => setExportOpen(false)}
-                      className="flex items-start gap-2.5 rounded-2lg px-2.5 py-2 outline-none transition-colors hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus-ring"
+                      type="button"
+                      onClick={() => void handleExport(format)}
+                      className="flex w-full cursor-pointer items-start gap-2.5 rounded-2lg px-2.5 py-2 text-start outline-none transition-colors hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus-ring"
                     >
                       <ItemIcon className="mt-0.5 size-4 shrink-0 text-foreground-icon-secondary" aria-hidden />
                       <span className="min-w-0">
                         <span className="block text-body-medium text-text-primary">{title}</span>
                         <span className="block text-caption-1-regular text-text-tertiary">{caption}</span>
                       </span>
-                    </a>
+                    </button>
                   ))}
                 </DropdownGroup>
               </DropdownPopover>
@@ -504,15 +554,16 @@ export function AdminDashboard({ initialData }: AdminDashboardProps) {
                 onReleaseSession={handleReleaseSession}
                 onViewDetail={setDetailParticipantId}
                 onDeleteParticipant={handleDeleteParticipant}
+                onUnauthorized={() => router.replace("/admin/login")}
               />
             </TabPanel>
 
             <TabPanel id="config" className="pt-2">
               <ConfigBatchesTab
-                key={`${config.group1Url}-${config.group2Url}-${config.anomalyThresholdMinutes}-${config.anomalyMode}-${batches.map((b) => `${b.id}:${b.sessionOrder.join(",")}:${b.followUpOpenAt ?? ""}:${b.group3PostTestOpenAt ?? ""}:${b.isDefault}:${b.requireOnlineConsent}:${b.dailyUnlockEnabled}`).join("|")}`}
                 config={config}
                 batches={batches}
                 onRefresh={() => fetchOverview(true)}
+                onUnauthorized={() => router.replace("/admin/login")}
               />
             </TabPanel>
           </Tabs>
@@ -526,6 +577,7 @@ export function AdminDashboard({ initialData }: AdminDashboardProps) {
         onReleaseSession={handleReleaseSession}
         onVoidSuccess={() => fetchOverview(true)}
         onDeleteParticipant={handleDeleteParticipant}
+        onUnauthorized={() => router.replace("/admin/login")}
       />
     </div>
   );

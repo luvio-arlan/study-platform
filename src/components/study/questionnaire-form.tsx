@@ -21,10 +21,16 @@ import { Button } from "@/components/base/buttons/button";
 import { ProgressBar } from "@/components/base/progress/progress";
 import { Skeleton, SkeletonText } from "@/components/base/skeleton/skeleton";
 import { SpinnerGlyph } from "@/components/base/spinner/spinner";
+import { toast } from "@/components/base/toast/toast";
 import {
   LikertSectionCard,
   VasSectionCard,
 } from "@/components/study/questionnaire-sections";
+import {
+  isStepCompletedRemote,
+  readDraft,
+  type MissingSummaryItem,
+} from "@/components/study/questionnaire-form-helpers";
 import { StudyShell } from "@/components/study/study-shell";
 import {
   isLongQuestionnaireType,
@@ -47,32 +53,6 @@ import { cx } from "@/utils/cx";
 interface QuestionnaireFormProps {
   stepSlug: string;
   initialParticipant?: ParticipantIdentity | null;
-}
-
-interface MissingSummaryItem {
-  itemId: string;
-  label: string;
-  reason: string;
-}
-
-interface StoredDraft {
-  likert: Record<string, number>;
-  vas: Record<string, string>;
-}
-
-function readDraft(key: string): StoredDraft | null {
-  try {
-    const raw = window.sessionStorage.getItem(key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<StoredDraft>;
-    return {
-      likert:
-        parsed.likert && typeof parsed.likert === "object" ? parsed.likert : {},
-      vas: parsed.vas && typeof parsed.vas === "object" ? parsed.vas : {},
-    };
-  } catch {
-    return null;
-  }
 }
 
 export function QuestionnaireForm({
@@ -103,6 +83,7 @@ export function QuestionnaireForm({
     initialParticipant,
   );
   const [loading, setLoading] = useState(true);
+  const [submissionId, setSubmissionId] = useState<string>();
   const [blockedError, setBlockedError] = useState<{
     status: number;
     message: string;
@@ -145,6 +126,15 @@ export function QuestionnaireForm({
     let active = true;
 
     async function init() {
+      setLikertAnswers({});
+      setVasRawInputs({});
+      setFieldErrors({});
+      setMissingList([]);
+      setSubmitError(null);
+      setBlockedError(null);
+      setSubmissionId(undefined);
+      restoredKeyRef.current = null;
+
       if (!stepType) {
         if (!active) return;
         setBlockedError({
@@ -201,6 +191,7 @@ export function QuestionnaireForm({
         }
 
         const resolved = openData as QuestionnaireOpenResponse;
+        setSubmissionId(resolved.submissionId);
         const resolvedParticipant = resolved.participant ?? initialParticipant;
         if (resolved.participant) {
           setParticipant(resolved.participant);
@@ -364,7 +355,7 @@ export function QuestionnaireForm({
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!definition || !stepType || submitting) return;
+    if (!definition || !stepType || !submissionId || submitting) return;
 
     const issues: MissingSummaryItem[] = [];
     const nextFieldErrors: Record<string, string> = {};
@@ -436,6 +427,7 @@ export function QuestionnaireForm({
           type: stepType,
           ...(sessionNumber !== null ? { sessionNumber } : {}),
           answers: finalAnswers,
+          submissionId,
         }),
       });
 
@@ -454,10 +446,36 @@ export function QuestionnaireForm({
 
       if (!res.ok) {
         if (res.status === 403) {
+          // The step may have advanced to COMPLETED (e.g. another tab already
+          // submitted). Re-check progress before showing the blocked state.
+          if (await isStepCompletedRemote(stepType, sessionNumber)) {
+            if (draftKey) {
+              try {
+                window.sessionStorage.removeItem(draftKey);
+              } catch {
+                // Ignore storage cleanup failures
+              }
+            }
+            toast.success("该问卷已完成提交", {
+              description: "已同步最新进度，正在返回进度页。",
+            });
+            router.push(`/progress?submitted=${encodeURIComponent(stepLabel)}`);
+            router.refresh();
+            return;
+          }
           setBlockedError({
             status: 403,
             message: payload.error || "当前不允许提交此问卷步骤。",
           });
+          setSubmitting(false);
+          return;
+        }
+        if (res.status === 409) {
+          setSubmitError(
+            payload.error
+              ? `${payload.error}（作答草稿可能已失效，请刷新页面后重新作答。）`
+              : "当前作答草稿已失效，请刷新页面后重新作答。",
+          );
           setSubmitting(false);
           return;
         }

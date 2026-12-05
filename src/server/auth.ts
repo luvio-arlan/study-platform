@@ -6,6 +6,20 @@ import { db } from "./db";
 const PARTICIPANT_COOKIE = "study_participant_session";
 const ADMIN_COOKIE = "study_admin_session";
 const PARTICIPANT_TTL_MS = 30 * 60 * 1000;
+const ADMIN_TTL_SECONDS = 12 * 3600;
+// Route bundles in the same process must observe each other's logouts.
+const authGlobal = globalThis as typeof globalThis & {
+  studyAdminAuth?: { revoked: Map<string, number>; invalidThroughMs: number; warned: boolean };
+};
+const adminAuth = authGlobal.studyAdminAuth ??= { revoked: new Map(), invalidThroughMs: -1, warned: false };
+
+if (!adminAuth.warned && process.env.NODE_ENV === "production" && (
+  process.env.SESSION_SECRET === "change-me-to-a-long-random-secret-at-least-32-chars" ||
+  process.env.ADMIN_PASSCODE === "study-admin-2026"
+)) {
+  adminAuth.warned = true;
+  console.warn("生产环境仍在使用示例会话密钥或管理员口令，请及时更换。");
+}
 
 export function hasActiveParticipantSession(
   participant: { isActive: boolean; activeSessionToken: string | null; activeSessionLastSeenAt: Date | null },
@@ -126,18 +140,22 @@ export async function loginParticipant(code: string): Promise<ParticipantLoginRe
   const now = new Date();
 
   // PostgreSQL rechecks the predicate when concurrent updates contend for the same row.
-  const [participant] = await db.participant.updateManyAndReturn({
-    where: {
-      id: account.id,
-      isActive: true,
-      OR: [
-        { activeSessionToken: null },
-        { activeSessionLastSeenAt: null },
-        { activeSessionLastSeenAt: { lt: new Date(now.getTime() - PARTICIPANT_TTL_MS) } },
-      ],
-    },
-    data: { activeSessionToken: token, activeSessionLastSeenAt: now },
-    select: participantSelect,
+  const participant = await db.$transaction(async (tx) => {
+    const [claimed] = await tx.participant.updateManyAndReturn({
+      where: {
+        id: account.id,
+        isActive: true,
+        OR: [
+          { activeSessionToken: null },
+          { activeSessionLastSeenAt: null },
+          { activeSessionLastSeenAt: { lt: new Date(now.getTime() - PARTICIPANT_TTL_MS) } },
+        ],
+      },
+      data: { activeSessionToken: token, activeSessionLastSeenAt: now },
+      select: participantSelect,
+    });
+    if (claimed && existing && existing.participantId !== account.id) await releaseParticipant(existing, tx);
+    return claimed;
   });
 
   if (!participant) {
@@ -164,16 +182,21 @@ export async function peekParticipantSession(): Promise<ParticipantIdentity | nu
   return db.participant.findFirst({ where: activeSessionWhere(session, new Date()), select: participantSelect });
 }
 
+function releaseParticipant(session: ParticipantSession, client: Prisma.TransactionClient) {
+  return client.participant.updateMany({
+    where: { id: session.participantId, activeSessionToken: session.token },
+    data: { activeSessionToken: null, activeSessionLastSeenAt: null },
+  });
+}
+
 export async function logoutParticipant() {
   const store = await cookies();
-  const session = readParticipantCookie(store);
-  if (session) {
-    await db.participant.updateMany({
-      where: { id: session.participantId, activeSessionToken: session.token },
-      data: { activeSessionToken: null, activeSessionLastSeenAt: null },
-    });
+  try {
+    const session = readParticipantCookie(store);
+    if (session) await releaseParticipant(session, db);
+  } finally {
+    store.set(PARTICIPANT_COOKIE, "", { ...cookieOptions, maxAge: 0 });
   }
-  store.set(PARTICIPANT_COOKIE, "", { ...cookieOptions, maxAge: 0 });
 }
 
 export async function loginAdmin(passcode: string): Promise<AdminLoginResult> {
@@ -187,16 +210,39 @@ export async function loginAdmin(passcode: string): Promise<AdminLoginResult> {
   }
 
   const store = await cookies();
-  store.set(ADMIN_COOKIE, signedCookie(ADMIN_COOKIE, randomUUID()), cookieOptions);
+  const payload = `${randomUUID()}.${Date.now()}.${expectedHash.toString("hex").slice(0, 16)}`;
+  store.set(ADMIN_COOKIE, signedCookie(ADMIN_COOKIE, payload), { ...cookieOptions, maxAge: ADMIN_TTL_SECONDS });
   return { ok: true };
 }
 
+function readAdminToken(store: CookieStore) {
+  const now = Date.now();
+  for (const [id, expiry] of adminAuth.revoked) if (expiry <= now) adminAuth.revoked.delete(id);
+  const payload = readSignedCookie(ADMIN_COOKIE, store.get(ADMIN_COOKIE)?.value);
+  const passcode = process.env.ADMIN_PASSCODE;
+  if (!payload || !passcode) return null;
+  const [id, timestamp, fingerprint, extra] = payload.split(".");
+  const issued = Number(timestamp);
+  const expiry = issued + ADMIN_TTL_SECONDS * 1000;
+  if (!id || extra !== undefined || !Number.isSafeInteger(issued) || issued <= adminAuth.invalidThroughMs ||
+    issued > now || expiry <= now || adminAuth.revoked.has(id) ||
+    fingerprint !== createHash("sha256").update(passcode).digest("hex").slice(0, 16)) return null;
+  return { id, expiry };
+}
+
 export async function hasAdminSession() {
-  const store = await cookies();
-  return readSignedCookie(ADMIN_COOKIE, store.get(ADMIN_COOKIE)?.value) !== null;
+  return readAdminToken(await cookies()) !== null;
 }
 
 export async function logoutAdmin() {
   const store = await cookies();
+  const token = readAdminToken(store);
+  if (token) {
+    if (adminAuth.revoked.size >= 1000) {
+      // Fail closed instead of making evicted tokens usable again.
+      adminAuth.invalidThroughMs = Date.now();
+      adminAuth.revoked.clear();
+    } else adminAuth.revoked.set(token.id, token.expiry);
+  }
   store.set(ADMIN_COOKIE, "", { ...cookieOptions, maxAge: 0 });
 }

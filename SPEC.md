@@ -38,16 +38,16 @@
 ## 4. 干预步骤、组别配置与时序异常
 - 管理端可配置（存入 `PlatformConfig` 表，不写死代码）：
   - `group1Url`: 默认 `https://theraissist.art:6006/#/login`
-  - `group2Url`: 默认 `https://qing.echoxai.net/login`
+  - `group2Url`: 默认 `https://qing.echoxai.net/study`
   - `anomalyThresholdMinutes`: 默认 `10`
   - `anomalyMode`: `"TRANSITION_GAPS"`（默认）或 `"LITERAL_DOC"`
-  - `group3MinWaitSeconds`: 默认 `0`（方便测试验收；正式实验可设为 `1200` 即 20 分钟）
+  - `group3MinWaitSeconds`: 默认 `0`（历史兼容字段，保留用于导出配置快照；组 3 已不再使用等待计时）
 - 组别呈现：
   - 组 1（`G1`）：跳转按钮上方原文显示提示：
     `请在新打开的页面登录 TherAIssist，按主试指导完成本次绘画与对话。注意：①图形要涂实心，不要只画轮廓；②生成图满意后先点下载保存；③结束后退出登录，再回到本页点『我已完成』。`
     按钮新窗口打开 `group1Url`，需先点击打开外部链接后「我已完成」按钮才可用，点击时弹二次确认框。
   - 组 2（`G2`）：按钮新窗口打开 `group2Url`（倾心平台），需先点击打开外部链接后「我已完成」按钮才可用，点击时弹二次确认框。
-  - 组 3（`G3`）：不跳转，平台内等待页，提示「请安静休息约 20 分钟，到时点击『我已完成』」，展示 20 分钟参考计时器；若 `group3MinWaitSeconds > 0` 则需等待满该秒数（服务端同样校验 `enteredAt` 距今 >= `group3MinWaitSeconds`），点击时弹二次确认框。
+  - 组 3（`G3`）：对照组，无节次干预与等待计时环节；完成基线后等待批次配置的 `group3PostTestOpenAt` 到达即解锁后测（结束问卷），后测完成且 `followUpOpenAt` 到达后解锁随访。进入干预页会被自动重定向回进度页。
 - 精确时间记录与异常判定：
   - 每份问卷记录服务器端 `openedAt`（首次合法打开该步骤草稿/页面时间）与 `submittedAt`（提交时间）。
   - 每次干预记录服务器端 `enteredAt`（进入干预页时间）、`externalClickedAt`（组 1/2 点击跳转链接时间，可选）、`completedAt`（点击「我已完成」时间）。

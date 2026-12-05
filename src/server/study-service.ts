@@ -24,6 +24,7 @@ import {
   getParticipantCookieSession,
   hasActiveParticipantSession,
   hasAdminSession,
+  peekParticipantSession,
   refreshParticipantSession,
 } from "./auth";
 import { assertParticipantConsented, isConsentRequiredForParticipant } from "./consent-service";
@@ -37,7 +38,7 @@ const participantRecords = {
   questionnaireSubmissions: { orderBy: [{ openedAt: "asc" }, { id: "asc" }] },
   interventionRecords: { orderBy: [{ enteredAt: "asc" }, { id: "asc" }] },
 } satisfies Prisma.ParticipantInclude;
-// Admin overview never needs raw answers; exports keep loading them via participantRecords.
+// Both the admin overview and summary exports omit raw answers.
 const adminOverviewRecords = {
   ...participantRecords,
   questionnaireSubmissions: { ...participantRecords.questionnaireSubmissions, omit: { answersJson: true } },
@@ -166,42 +167,50 @@ async function withParticipantStudy<T>(work: (context: StudyContext) => T | Prom
   return result.data;
 }
 
-export function loadParticipantProgress() {
-  return withParticipantStudy(async ({ tx, participant, config, progress }) => ({
+async function progressResponse(tx: Prisma.TransactionClient, participant: OverviewParticipant, config: PlatformConfig, progress: StudyContext["progress"]) {
+  return {
     participant: participantIdentity(participant),
     config: configValues(config),
     progress,
     consentRequired: await isConsentRequiredForParticipant(participant, tx),
-  }));
+  };
+}
+
+export function loadParticipantProgress() {
+  return withParticipantStudy(({ tx, participant, config, progress }) => progressResponse(tx, participant, config, progress));
 }
 
 export async function loadParticipantProgressForSsr() {
-  try {
-    return await loadParticipantProgress();
-  } catch (error) {
-    if (error instanceof HttpError && error.status === 401) return null;
-    throw error;
-  }
+  const session = await peekParticipantSession();
+  if (!session) return null;
+  const [participant, config] = await Promise.all([
+    db.participant.findUnique({ where: { id: session.id }, include: adminOverviewRecords }),
+    db.platformConfig.findUniqueOrThrow({ where: { id: CONFIG_ID } }),
+  ]);
+  return participant && progressResponse(db, participant, config, participantProgress(participant, config, new Date()));
 }
 
 function nextAttemptNumber(records: readonly { attemptNumber: number }[]) {
   return records.reduce((max, record) => Math.max(max, record.attemptNumber), 0) + 1;
 }
 
-function questionnaireAttempt({ participant, progress }: StudyContext, step: QuestionnaireStep, action: "OPEN" | "SUBMIT") {
+function questionnaireAttempt({ participant, progress }: StudyContext, step: QuestionnaireStep & { submissionId?: string }, action: "OPEN" | "SUBMIT") {
   const { type } = step;
-  const lockedStep = assertCanOpenOrSubmitStep({
+  const sessionNumber = type === "SESSION_PRE" || type === "SESSION_POST" ? step.sessionNumber ?? null : null;
+  const attempts = participant.questionnaireSubmissions.filter((record) => (
+    record.type === type && record.sessionNumber === sessionNumber
+  ));
+  const draft = attempts.findLast((record) => !record.isVoided && !record.submittedAt);
+  if (action === "SUBMIT" && (!draft || (step.submissionId !== undefined && draft.id !== step.submissionId))) {
+    throw new HttpError("当前问卷草稿已失效或已被作废，请刷新页面重新打开", 409);
+  }
+  assertCanOpenOrSubmitStep({
     progress,
     stepType: type,
     sessionNumber: step.sessionNumber,
     action,
     group: participant.group,
   });
-  const { sessionNumber } = lockedStep;
-  const attempts = participant.questionnaireSubmissions.filter((record) => (
-    record.type === type && record.sessionNumber === sessionNumber
-  ));
-  const draft = attempts.findLast((record) => !record.isVoided && !record.submittedAt);
   return { attempts, draft, type, sessionNumber };
 }
 
@@ -224,11 +233,11 @@ export function openQuestionnaire(step: QuestionnaireStep) {
   });
 }
 
-export function submitQuestionnaire(step: QuestionnaireStep & { answers: unknown }) {
+export function submitQuestionnaire(step: QuestionnaireStep & { answers: unknown; submissionId?: string }) {
   return withParticipantStudy(async (context) => {
     const { tx, participant, now } = context;
     await assertParticipantConsented(participant, tx);
-    const { attempts, draft, type, sessionNumber } = questionnaireAttempt(context, step, "SUBMIT");
+    const { draft, type } = questionnaireAttempt(context, step, "SUBMIT");
     const isShort = type === "SESSION_PRE" || type === "SESSION_POST";
     const validation = isShort ? validateShortAnswers(step.answers) : validateLongAnswers(step.answers);
     if (!validation.success) {
@@ -241,23 +250,19 @@ export function submitQuestionnaire(step: QuestionnaireStep & { answers: unknown
 
     const scores = isShort ? scoreShortQuestionnaire(validation.data) : scoreLongQuestionnaire(validation.data);
     const data = { submittedAt: now, answersJson: JSON.stringify(validation.data), scoresJson: JSON.stringify(scores) };
-    const submission = draft
-      ? await tx.questionnaireSubmission.update({ where: { id: draft.id }, data })
-      : await tx.questionnaireSubmission.create({
-          data: {
-            ...data, participantId: participant.id, type, sessionNumber,
-            openedAt: now, attemptNumber: nextAttemptNumber(attempts),
-          },
-        });
+    const submission = await tx.questionnaireSubmission.update({ where: { id: draft!.id }, data });
 
     return { submissionId: submission.id, submittedAt: formatShanghaiIso(now), submittedAtShanghai: formatShanghaiTime(now), scores };
   });
 }
 
-function interventionAttempt(context: StudyContext, sessionNumber: number, action: "OPEN" | "SUBMIT") {
+function interventionAttempt(context: StudyContext, sessionNumber: number, action: "OPEN" | "SUBMIT", recordId?: string) {
   const { participant, progress, config, now } = context;
   const attempts = participant.interventionRecords.filter((record) => record.sessionNumber === sessionNumber);
   const pending = attempts.findLast((record) => !record.isVoided && !record.completedAt);
+  if (recordId !== undefined && pending?.id !== recordId) {
+    throw new HttpError("当前干预记录已失效或已被作废，请刷新页面重试", 409);
+  }
   assertCanOpenOrSubmitStep({
     progress, stepType: "INTERVENTION", sessionNumber, action, group: participant.group,
     interventionEnteredAt: pending?.enteredAt, group3MinWaitSeconds: config.group3MinWaitSeconds, now,
@@ -299,11 +304,11 @@ export function enterIntervention(sessionNumber: number) {
   });
 }
 
-export function clickInterventionExternal(sessionNumber: number) {
+export function clickInterventionExternal(sessionNumber: number, recordId?: string) {
   return withParticipantStudy(async (context) => {
     const { tx, participant, now } = context;
     await assertParticipantConsented(participant, tx);
-    const { pending } = interventionAttempt(context, sessionNumber, "OPEN");
+    const { pending } = interventionAttempt(context, sessionNumber, "OPEN", recordId);
     if (!pending) throw new HttpError("请先进入干预页面", 400);
     if (participant.group === "G3") throw new HttpError("当前组别没有外部干预链接", 400);
 
@@ -314,11 +319,11 @@ export function clickInterventionExternal(sessionNumber: number) {
   });
 }
 
-export function completeIntervention(sessionNumber: number) {
+export function completeIntervention(sessionNumber: number, recordId?: string) {
   return withParticipantStudy(async (context) => {
     const { tx, participant, now } = context;
     await assertParticipantConsented(participant, tx);
-    const { pending } = interventionAttempt(context, sessionNumber, "SUBMIT");
+    const { pending } = interventionAttempt(context, sessionNumber, "SUBMIT", recordId);
     if (!pending) throw new HttpError("请先进入干预页面", 400);
     if (participant.group !== "G3" && !pending.externalClickedAt) {
       throw new HttpError("请先点击打开外部干预链接", 400);
@@ -359,7 +364,7 @@ function parseScores(scoresJson: string | null) {
   return scoresJson ? JSON.parse(scoresJson) : null;
 }
 
-function exportSubmission(record: ParticipantWithRecords["questionnaireSubmissions"][number]): ExportSubmissionRecord {
+function exportSubmission(record: OverviewParticipant["questionnaireSubmissions"][number] & { answersJson?: string | null }): ExportSubmissionRecord {
   return {
     id: record.id,
     participantId: record.participantId,
@@ -522,22 +527,21 @@ export async function updateParticipant(id: string, changes: {
   releaseSession?: boolean;
 }) {
   const { releaseSession, theraissistAccount, ...fields } = changes;
-  const normalizedAccount =
-    theraissistAccount === undefined
-      ? undefined
-      : fields.group && fields.group !== "G1"
-        ? null
-        : theraissistAccount?.trim() || null;
-  const participant = await db.participant.update({
-    where: { id },
-    data: {
-      ...fields,
-      ...(normalizedAccount !== undefined ? { theraissistAccount: normalizedAccount } : {}),
-      ...(releaseSession || fields.isActive === false ? { activeSessionToken: null, activeSessionLastSeenAt: null } : {}),
-    },
-    select: adminParticipantSelect,
+  return db.$transaction(async (tx) => {
+    const [existing] = await tx.$queryRaw<{ group: ParticipantGroup }[]>`SELECT "group" FROM "Participant" WHERE id = ${id} FOR UPDATE`;
+    if (!existing) throw new HttpError("被试编号不存在", 404);
+    const effectiveGroup = changes.group ?? existing.group;
+    const participant = await tx.participant.update({
+      where: { id },
+      data: {
+        ...fields,
+        theraissistAccount: effectiveGroup !== "G1" ? null : theraissistAccount === undefined ? undefined : theraissistAccount?.trim() || null,
+        ...(releaseSession || fields.isActive === false ? { activeSessionToken: null, activeSessionLastSeenAt: null } : {}),
+      },
+      select: adminParticipantSelect,
+    });
+    return adminParticipantFields(participant);
   });
-  return adminParticipantFields(participant);
 }
 
 export async function deleteParticipant(id: string) {
@@ -647,8 +651,12 @@ export async function voidStudyRecord(targetType: "QUESTIONNAIRE" | "INTERVENTIO
       where: { id: recordId, isVoided: false },
       data: { isVoided: true, voidedAt: new Date(), voidReason: reason },
     };
-    if (targetType === "QUESTIONNAIRE") await tx.questionnaireSubmission.updateMany(update);
-    else await tx.interventionRecord.updateMany(update);
+    const result = targetType === "QUESTIONNAIRE" ? await tx.questionnaireSubmission.updateMany(update) : await tx.interventionRecord.updateMany(update);
+    if (!result.count) {
+      const query = { where: { id: recordId }, select: { voidReason: true } };
+      const previous = targetType === "QUESTIONNAIRE" ? await tx.questionnaireSubmission.findUniqueOrThrow(query) : await tx.interventionRecord.findUniqueOrThrow(query);
+      if (previous.voidReason !== reason) throw new HttpError(`该记录已被作废，原原因：${previous.voidReason}`, 409);
+    }
   });
 }
 
@@ -684,13 +692,13 @@ export async function updateBatch(id: string, data: BatchChanges) {
   });
 }
 
-async function loadExportDataset(batchId?: string): Promise<ExportDataset> {
+async function loadExportDataset(summaryOnly: boolean, batchId?: string): Promise<ExportDataset> {
   await loadPlatformSettings();
   return db.$transaction(async (tx) => {
     const batches = await tx.batch.findMany({ where: { id: batchId }, orderBy: { code: "asc" } });
     if (batchId && !batches.length) throw new HttpError("批次不存在", 404);
     const participants = await tx.participant.findMany({
-      where: { batchId }, include: participantRecords, orderBy: { code: "asc" },
+      where: { batchId }, include: summaryOnly ? adminOverviewRecords : participantRecords, orderBy: { code: "asc" },
     });
     const config = await tx.platformConfig.findUniqueOrThrow({ where: { id: CONFIG_ID } });
     return {
@@ -714,11 +722,18 @@ async function loadExportDataset(batchId?: string): Promise<ExportDataset> {
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
+let activeExports = 0;
 export async function buildStudyExport(format: "summary-csv" | "details-csv" | "json", batchId?: string) {
-  const dataset = await loadExportDataset(batchId);
-  switch (format) {
-    case "summary-csv": return buildSummaryCsv(dataset);
-    case "details-csv": return buildDetailsCsv(dataset);
-    case "json": return buildExportJson(dataset);
+  if (activeExports >= 2) throw new HttpError("导出任务繁忙，请稍后重试", 429);
+  activeExports++;
+  try {
+    const dataset = await loadExportDataset(format === "summary-csv", batchId);
+    switch (format) {
+      case "summary-csv": return buildSummaryCsv(dataset);
+      case "details-csv": return buildDetailsCsv(dataset);
+      case "json": return buildExportJson(dataset);
+    }
+  } finally {
+    activeExports--;
   }
 }
